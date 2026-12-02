@@ -60,6 +60,7 @@ const IC = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   chev: '<path d="M9 18l6-6-6-6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/>',
@@ -586,7 +587,93 @@ function vMonth() {
   ${accRows.length ? `<span class="lbl">Spending by card</span><div class="scroller" style="gap:12px">${accRows.map(a => `<button data-a="openAcc" data-id="${a.id}" style="flex:0 0 128px;display:flex;flex-direction:column;gap:6px;text-align:left">${cardFace(a, '128px', '80px', 'border-radius:10px')}<span style="font-size:15px;font-weight:800">${fmt(st.byAcc[a.id], cur)}</span><span style="font-size:11px;color:var(--sub);margin-top:-4px">${esc(a.name)} · ${Math.round(st.byAcc[a.id] / totAcc * 100)}%</span><span class="bar" style="height:5px;display:block"><span style="display:block;height:5px;border-radius:99px;width:${st.byAcc[a.id] / totAcc * 100}%;background:var(--accent)"></span></span></button>`).join('')}</div>` : ''}
   <div class="row-between"><span class="lbl">Categories${cur === 'TRY' ? ' & limits' : ''}</span><span class="muted" style="font-size:12px">${cur === 'TRY' ? 'alerts at 80% · 100%' : ''}</span></div>
   <div class="list">${limRows || '<div class="empty">No spending this month</div>'}</div>
+  <div class="grid2"><button class="btn" data-a="mailReport" data-m="${m}">${ico('mail', 18)} Email report</button><button class="btn ghost" data-a="shareReport" data-m="${m}">Share report</button></div>
+  <button class="muted" data-a="reportEmail" style="font-size:12px;text-align:center;min-height:28px">${MONTHS_L[+m.slice(5) - 1]} report goes to ${esc(S.settings.reportEmail || 'furknyucl23@gmail.com')} · change</button>
+  ${trendsHtml(cur)}
   </div>`;
+}
+
+/* ---------- simple monthly report (no AI: compares with your own averages & limits) ---------- */
+function reportText(m) {
+  const [y, mo] = m.split('-').map(Number), name = MONTHS_L[mo - 1] + ' ' + y;
+  const st = monthStats(m), prev = [1, 2, 3].map(i => monthStats(ym(new Date(y, mo - 1 - i, 1))));
+  const fx = ['USD', 'EUR'].map(c => [c, monthStats(m, c).spent]).filter(x => x[1] > 0);
+  const too = [], good = [];
+  for (const c of S.cats.filter(c => c.type === 'exp' && !['loan', 'baby', 'health'].includes(c.id))) { /* fixed or necessary costs are not judged */
+    const v = st.byCat[c.id] || 0, avg = prev.reduce((s, p) => s + (p.byCat[c.id] || 0), 0) / 3;
+    const pct = avg ? Math.round((v / avg - 1) * 100) : 0;
+    if (c.limit && v > c.limit) too.push({ c, v, save: v - c.limit, txt: `${c.name} ${fmt(v)}, over your ${fmt(c.limit)} limit` });
+    else if (avg >= 500 && v >= 1000 && pct >= 25) too.push({ c, v, save: v - avg, txt: `${c.name} ${fmt(v)}, +${pct}% vs your 3-month average` });
+    else if (avg >= 500 && pct <= -25) good.push(`${c.name} ${fmt(v)}, ${pct}% vs average`);
+  }
+  too.sort((a, b) => b.save - a.save);
+  const big = monthTx(m).filter(t => t.kind === 'expense' && (t.cur || 'TRY') === 'TRY' && t.cat !== 'loan').sort((a, b) => b.amount - a.amount).slice(0, 3);
+  const L = [];
+  L.push('Budgie · ' + name, '');
+  const net = st.earned - st.spent;
+  L.push(`Earned ${fmt(st.earned)} · Spent ${fmt(st.spent)}`);
+  L.push(`${net >= 0 ? 'Left after spending' : 'Spent more than earned'}: ${net >= 0 ? '' : '−'}${fmt(Math.abs(net))}${st.invested ? ' (you also invested ' + fmt(st.invested) + ')' : ''}`);
+  if (fx.length) L.push('Also spent: ' + fx.map(([c, v]) => fmt(v, c)).join(' · '));
+  L.push('');
+  if (too.length) { L.push('Too much:'); for (const t of too.slice(0, 4)) L.push('• ' + t.txt); L.push(''); }
+  if (good.length) { L.push('Good:'); for (const g of good.slice(0, 3)) L.push('• ' + g); L.push(''); }
+  if (too.length) {
+    const pick = too.slice(0, 2), save = pick.reduce((s, t) => s + t.save, 0);
+    L.push(`Try to decrease: ${pick.map(t => t.c.name).join(' and ')}. Getting back to normal saves about ${fmt(save)}/month.`, '');
+  } else L.push('Nothing out of the ordinary this month. 👍', '');
+  if (big.length) L.push('Biggest spends: ' + big.map(t => (t.note || cat(t.cat).name) + ' ' + fmt(t.amount)).join(' · '));
+  return { subject: 'Budgie report · ' + name, body: L.join('\n') };
+}
+
+/* ---------- Trends: last 12 months ---------- */
+function trendsHtml(cur) {
+  const first = S.tx.filter(t => t.kind === 'expense').reduce((a, t) => t.date < a ? t.date : a, '9999');
+  if (first === '9999') return '';
+  const now = new Date(), months = [];
+  for (let i = 11; i >= 0; i--) { const m = ym(addMonths(now, -i)); if (m >= first.slice(0, 7)) months.push(m); }
+  const data = months.map(m => ({ m, st: monthStats(m, cur) }));
+  const tot = {}; for (const d of data) for (const [k, v] of Object.entries(d.st.byCat)) tot[k] = (tot[k] || 0) + v;
+  const top = Object.entries(tot).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(e => e[0]);
+  const sel = U.trendCat && tot[U.trendCat] ? U.trendCat : '';
+  const series = data.map(d => {
+    if (sel) return { m: d.m, parts: [{ c: cat(sel), v: Math.max(0, d.st.byCat[sel] || 0) }], total: Math.max(0, d.st.byCat[sel] || 0) };
+    const parts = top.map(k => ({ c: cat(k), v: Math.max(0, d.st.byCat[k] || 0) }));
+    const other = Math.max(0, d.st.spent - parts.reduce((s, p) => s + p.v, 0));
+    parts.push({ c: { name: 'Other', color: '#ADB5BD' }, v: other });
+    return { m: d.m, parts, total: Math.max(0, d.st.spent) };
+  });
+  const max = Math.max(1, ...series.map(x => x.total));
+  const done = series.filter(x => x.m < ym(now)), avg = done.length ? done.reduce((s, x) => s + x.total, 0) / done.length : 0;
+  const W = 340, H = 170, n = series.length, gap = 6, bw = Math.min(28, (W - gap * (n + 1)) / n), x0 = (W - (n * bw + (n - 1) * gap)) / 2;
+  const short = v => v >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : Math.round(v) + '';
+  let bars = '';
+  series.forEach((x, i) => {
+    let y = H; const bx = x0 + i * (bw + gap);
+    for (const p of x.parts) { if (p.v <= 0) continue; const h = p.v / max * (H - 18); y -= h; bars += `<rect x="${bx}" y="${y}" width="${bw}" height="${h}" fill="${p.c.color}"/>`; }
+    const isCur = x.m === U.month;
+    bars += `<rect x="${bx - 2}" y="0" width="${bw + 4}" height="${H + 18}" fill="transparent" data-a="trendMonth" data-m="${x.m}" style="cursor:pointer"/>`;
+    if (x.total) bars += `<text x="${bx + bw / 2}" y="${y - 4}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--sub)">${short(x.total)}</text>`;
+    bars += `<text x="${bx + bw / 2}" y="${H + 13}" text-anchor="middle" font-size="9.5" font-weight="${isCur ? 800 : 600}" fill="${isCur ? 'var(--accent)' : 'var(--sub)'}">${MONTHS[+x.m.slice(5) - 1].slice(0, 3)}</text>`;
+  });
+  const ay = H - avg / max * (H - 18);
+  const avgLine = avg ? `<line x1="0" x2="${W}" y1="${ay}" y2="${ay}" stroke="var(--ink)" stroke-opacity=".45" stroke-dasharray="4 4"/><text x="${W}" y="${ay - 4}" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--sub)">avg ${short(avg)}</text>` : '';
+  const chips = `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px"><button class="chip ${sel ? '' : 'on'}" data-a="trendCat" data-c="" style="min-height:30px;font-size:12px">All</button>${top.map(k => { const c = cat(k); return `<button class="chip ${sel === k ? 'on' : ''}" data-a="trendCat" data-c="${k}" style="min-height:30px;font-size:12px;white-space:nowrap"><i style="width:9px;height:9px;border-radius:3px;background:${c.color};display:inline-block"></i>${esc(c.name)}</button>`; }).join('')}</div>`;
+  /* top places this year */
+  const y0 = String(now.getFullYear()), by = {};
+  for (const t of S.tx) {
+    if (t.kind !== 'expense' || (t.cur || 'TRY') !== cur || !t.date.startsWith(y0)) continue;
+    if (sel && t.cat !== sel) continue;
+    const key = (t.note || cat(t.cat).name).split(/[-·(]/)[0].trim().toLocaleLowerCase('tr');
+    if (!by[key]) by[key] = { name: (t.note || cat(t.cat).name).split(/[-·(]/)[0].trim(), v: 0, n: 0, c: cat(t.cat) };
+    by[key].v += t.amount; by[key].n++;
+  }
+  const places = Object.values(by).filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 10), pmax = places[0] ? places[0].v : 1;
+  const placeRows = places.map((p, i) => `<div class="li" style="flex-direction:column;align-items:stretch;gap:6px;padding:10px 14px"><div class="row-between"><span style="font-weight:700;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${i + 1}. ${esc(p.name)}</span><span class="amt" style="font-size:14px">${fmt(p.v, cur)}</span></div><div style="height:6px;border-radius:3px;background:var(--chipbg)"><div style="height:6px;border-radius:3px;width:${p.v / pmax * 100}%;background:${p.c.color}"></div></div><span class="muted" style="font-size:11px">${p.n} time${p.n > 1 ? 's' : ''} · ${esc(p.c.name)}</span></div>`).join('');
+  return `<div class="row-between" style="margin-top:6px"><span class="lbl">Trends · ${sel ? esc(cat(sel).name) : 'spending per month'}</span><span class="muted" style="font-size:12px">tap a bar to open it</span></div>
+  <div class="box" style="display:flex;flex-direction:column;gap:10px">${chips}
+  <svg viewBox="0 -14 ${W} ${H + 34}" width="100%" style="display:block;overflow:visible">${avgLine}${bars}</svg>
+  <div class="muted" style="font-size:12px">${avg ? 'Average ' + fmt(avg, cur) + ' per month (finished months)' : ''}${sel ? '' : ' · biggest: ' + (() => { const b = series.slice().sort((a, b) => b.total - a.total)[0]; return MONTHS_L[+b.m.slice(5) - 1] + ' ' + fmt(b.total, cur); })()}</div></div>
+  ${places.length ? `<span class="lbl">Top places ${y0}${sel ? ' · ' + esc(cat(sel).name) : ''}</span><div class="list">${placeRows}</div>` : ''}`;
 }
 
 function vBaby() {
@@ -891,6 +978,11 @@ const A = {
   scheds(el, ev) { if (ev) ev.preventDefault(); open({ name: 'scheds', prev: U.view }); },
   cats() { open({ name: 'cats', prev: U.view }); },
   trips() { open({ name: 'trips', prev: U.view }); },
+  mailReport(el) { const r = reportText(el.dataset.m), to = S.settings.reportEmail || 'furknyucl23@gmail.com'; location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.body); },
+  async shareReport(el) { const r = reportText(el.dataset.m); try { if (navigator.share) await navigator.share({ title: r.subject, text: r.body }); else { await navigator.clipboard.writeText(r.body); toast('Report copied'); } } catch (e) {} },
+  reportEmail() { const v = prompt('Send reports to which email?', S.settings.reportEmail || 'furknyucl23@gmail.com'); if (v && v.includes('@')) { S.settings.reportEmail = v.trim(); save(); render(); } },
+  trendCat(el) { U.trendCat = el.dataset.c; render(); },
+  trendMonth(el) { U.month = el.dataset.m; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   mPrev() { const [y, m] = U.month.split('-').map(Number); U.month = ym(new Date(y, m - 2, 1)); render(); },
   mNext() { const [y, m] = U.month.split('-').map(Number); U.month = ym(new Date(y, m, 1)); render(); },
   mcur(el) { U.mcur = el.dataset.c; render(); },
@@ -1182,7 +1274,7 @@ document.addEventListener('visibilitychange', () => {
   render();
   queueNotifSync();
 })();
-window.__money = { get S() { return S; }, U, buildReminders, checkLimits, statement, balAt, balances, cardInfo, upcoming, monthStats };
+window.__money = { get S() { return S; }, U, buildReminders, reportText, checkLimits, statement, balAt, balances, cardInfo, upcoming, monthStats };
 })();
 
 function fitAmt(el){ if(!el) return; const c=fitAmt.c||(fitAmt.c=document.createElement('canvas').getContext('2d')); const cs=getComputedStyle(el); c.font=cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily; const w=c.measureText(el.value||el.placeholder||'0').width; const ls=parseFloat(cs.letterSpacing)||0; el.style.width=Math.ceil(w+ls*(el.value||'0').length+4)+'px'; }
