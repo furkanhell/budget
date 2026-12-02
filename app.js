@@ -1,4 +1,4 @@
-/* Money — personal finance app (no AI, data stays on this phone) */
+/* Budgie — personal finance app (no AI, data stays on this phone) */
 (function () {
 'use strict';
 
@@ -127,6 +127,15 @@ function save() {
 }
 
 /* ---------------- lookups ---------------- */
+
+const DARKQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches: false };
+function tintC(c) { /* card tints get a deep navy version in dark mode */
+  if (!c || !DARKQ.matches) return c;
+  const h = c.replace('#', ''); if (h.length !== 6) return '#0D1130';
+  const n = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), b = [13, 17, 48];
+  return '#' + n.map((v, i) => Math.round(b[i] * .78 + v * .22).toString(16).padStart(2, '0')).join('');
+}
+if (DARKQ.addEventListener) DARKQ.addEventListener('change', () => render());
 const acc = id => S.accounts.find(a => a.id === id) || { id, name: id, type: 'debit', color: '#868E96', tint: '#F6F5FB' };
 const cat = id => S.cats.find(c => c.id === id) || { id, name: 'Other', icon: 'dots', color: '#868E96' };
 const activeAccs = () => S.accounts.filter(a => !a.archived);
@@ -355,7 +364,7 @@ function vHome() {
   const firstRun = !S.settings.balancesChecked;
   return `<div class="page">
   <div class="top"><div><div class="kicker">${MONTHS_L[now.getMonth()]} ${now.getFullYear()}</div><h1>Home</h1></div>${S.activeTrip ? `<span class="tag" style="background:#1098AD;color:#fff">${ico('plane', 12)} ${esc((S.trips.find(t => t.id === S.activeTrip) || {}).name)}</span>` : ''}</div>
-  ${firstRun ? `<button class="insight" style="background:#ECE8FF;color:#2E2A6B;text-align:left" data-a="checkBalances">${ico('check', 18)}<span>Welcome! Check your account balances once, so everything matches your bank. Tap here.</span></button>` : ''}
+  ${firstRun ? `<button class="insight" style="background:var(--chipbg);color:var(--ink);text-align:left" data-a="checkBalances">${ico('check', 18)}<span>Welcome! Check your account balances once, so everything matches your bank. Tap here.</span></button>` : ''}
   <div class="hero"><div class="k">Due in the next 30 days</div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big">${fmt(tot.TRY)}</span>${fxp}</div><div class="k" style="font-weight:500">${nStmt} card statement${nStmt === 1 ? '' : 's'} · ${nOther} scheduled payment${nOther === 1 ? '' : 's'}</div></div>
   <div class="row-between"><span class="lbl">My cards</span><span class="muted" style="font-size:12px">${activeAccs().length} accounts · swipe</span></div>
   <div class="scroller">${cards}</div>
@@ -364,7 +373,7 @@ function vHome() {
   <div class="row-between"><span class="lbl">Upcoming · next 30 days</span><a href="#" data-a="scheds">Manage</a></div>
   <div class="list">${up.map(upRow).join('') || '<div class="empty">Nothing due in the next 30 days</div>'}</div>
   ${ins ? `<div class="insight">${ico('trend', 18)}<span>${esc(ins)}</span></div>` : ''}
-  ${backupDue ? `<button class="insight" style="background:#E7F5FF;color:#1C4E80;text-align:left" data-a="backup">${ico('download', 18)}<span>${S.settings.lastBackup ? 'Last backup was over a week ago.' : 'No backup yet.'} Tap to save a backup file to iCloud Drive.</span></button>` : ''}
+  ${backupDue ? `<button class="insight" style="background:var(--chipbg);color:var(--ink);text-align:left" data-a="backup">${ico('download', 18)}<span>${S.settings.lastBackup ? 'Last backup was over a week ago.' : 'No backup yet.'} Tap to save a backup file to iCloud Drive.</span></button>` : ''}
   </div>`;
 }
 function upRow(u) {
@@ -373,11 +382,11 @@ function upRow(u) {
     return `<button class="li" data-a="openAcc" data-id="${a.id}"><div class="badge" style="background:${a.color};flex-direction:column;gap:0"><span style="font-size:9px;font-weight:700">${MONTHS[u.date.getMonth()].toUpperCase()}</span><span style="font-size:16px;font-weight:800;line-height:1">${pad(u.date.getDate())}</span></div><div class="main"><div class="t">${esc(a.name)} statement</div><div class="s">${u.overdue ? '<b style="color:var(--bad)">Overdue</b>' : u.est ? 'So far · closes ' + dShort(u.st.next) + ' · due ' + dShort(u.date) : 'Due ' + dShort(u.date)}</div></div><div style="text-align:right"><div class="amt">${fmt(u.st.left.TRY)}</div>${fx}</div></button>`;
   }
   const s = u.o.s, c = cat(s.cat), a = acc(s.acc);
-  return `<div class="li"><div class="badge" style="background:${c.color};flex-direction:column;gap:0"><span style="font-size:9px;font-weight:700">${MONTHS[u.date.getMonth()].toUpperCase()}</span><span style="font-size:16px;font-weight:800;line-height:1">${pad(u.date.getDate())}</span></div><div class="main"><div class="t">${esc(schedLabel(s, u.o.idx))}</div><div class="s">${u.overdue ? '<b style="color:var(--bad)">Not marked paid</b> · ' : ''}${esc(c.name)} · ${esc(a.name)}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="amt">${fmt(s.amount, s.cur || 'TRY')}</span><button class="pill" style="background:#E8E6F2;color:#2E2A6B;padding:5px 10px" data-a="payOcc" data-key="${u.o.key}">Mark paid</button></div></div>`;
+  return `<div class="li"><div class="badge" style="background:${c.color};flex-direction:column;gap:0"><span style="font-size:9px;font-weight:700">${MONTHS[u.date.getMonth()].toUpperCase()}</span><span style="font-size:16px;font-weight:800;line-height:1">${pad(u.date.getDate())}</span></div><div class="main"><div class="t">${esc(schedLabel(s, u.o.idx))}</div><div class="s">${u.overdue ? '<b style="color:var(--bad)">Not marked paid</b> · ' : ''}${esc(c.name)} · ${esc(a.name)}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="amt">${fmt(s.amount, s.cur || 'TRY')}</span><button class="pill" style="background:var(--chipbg);color:var(--ink);padding:5px 10px" data-a="payOcc" data-key="${u.o.key}">Mark paid</button></div></div>`;
 }
 
 function vAccount(id) {
-  const a = acc(id); document.body.style.backgroundColor = a.tint || '';
+  const a = acc(id); document.body.style.backgroundColor = tintC(a.tint) || '';
   const tx = S.tx.filter(t => t.acc === id || t.from === id || t.to === id).slice().sort((x, y) => y.date.localeCompare(x.date));
   let body = '';
   if (a.type === 'credit') {
@@ -395,7 +404,7 @@ function vAccount(id) {
       ${ci.approx === 'norate' ? '<div class="muted" style="font-size:12px">Set USD/EUR rates in More → Exchange rates to include foreign debt in Available.</div>' : ''}
     </div>
     <div class="grid2">
-      <div class="box" style="background:${st.paid ? '#fff' : a.color};color:${st.paid ? 'var(--ink)' : '#fff'};display:flex;flex-direction:column;gap:3px">
+      <div class="box" style="background:${st.paid ? 'var(--card)' : a.color};color:${st.paid ? 'var(--ink)' : '#fff'};display:flex;flex-direction:column;gap:3px">
         <span style="font-size:11px;font-weight:700;opacity:.8">STATEMENT ${dShort(st.close).toUpperCase()} · DUE ${dShort(st.due).toUpperCase()}</span>
         <span style="font-size:19px;font-weight:800">${st.paid ? 'Paid ✓' : fmt(st.left.TRY)}</span>
         <span style="font-size:12px;font-weight:700;opacity:.85">${st.paid ? 'Nothing left to pay' : (stFx ? stFx.slice(3) + ' · ' : '') + (st.overdue ? 'overdue' : 'left to pay')}</span>
@@ -449,7 +458,7 @@ function vMonth() {
   const limRows = catsAll.map(c => {
     const v = st.byCat[c.id] || 0, lim = cur === 'TRY' ? c.limit : 0, pct = lim ? Math.round(v / lim * 100) : 0;
     const over = lim && pct > 100, warn = lim && pct >= 80 && !over;
-    const pill = lim ? `<span class="pill" style="${over ? 'background:#D9363E;color:#fff' : warn ? 'background:#F5A524;color:#15161C' : 'background:#EFEEF5;color:#5E6070'}">${over ? 'Over ' : ''}${pct}%</span>` : '';
+    const pill = lim ? `<span class="pill" style="${over ? 'background:#D9363E;color:#fff' : warn ? 'background:#F5A524;color:#15161C' : 'background:var(--chipbg);color:var(--sub)'}">${over ? 'Over ' : ''}${pct}%</span>` : '';
     return `<button class="li" data-a="allTx" data-cat="${c.id}" data-month="${m}">${badge(c.icon, c.color, 36)}<div class="main" style="display:flex;flex-direction:column;gap:6px"><div class="row-between" style="font-size:14px"><span style="font-weight:700">${esc(c.name)}</span><span><b>${fmt(v, cur)}</b>${lim ? ` <span style="color:var(--sub)">/ ${nf0.format(lim)}</span>` : ''}</span></div>${lim ? `<div style="display:flex;align-items:center;gap:8px"><div class="bar" style="flex:1;height:7px"><div style="width:${Math.min(100, pct)}%;background:${c.color}"></div></div>${pill}</div>` : ''}</div></button>`;
   }).join('');
   return `<div class="page">
@@ -467,7 +476,7 @@ function vMonth() {
 }
 
 function vBaby() {
-  const B = S.baby; document.body.style.backgroundColor = '#F7EEF3';
+  const B = S.baby; document.body.style.backgroundColor = tintC('#F7EEF3');
   const tot = B.items.reduce((s, i) => s + (+i.price || 0), 0), bought = B.items.filter(i => i.state === 'bought').reduce((s, i) => s + (+i.price || 0), 0), gifted = B.items.filter(i => i.state === 'gift').reduce((s, i) => s + (+i.price || 0), 0);
   const [dy, dm] = B.due.split('-').map(Number); const now = new Date(); const mleft = (dy - now.getFullYear()) * 12 + (dm - 1 - now.getMonth());
   const itemRow = i => {
@@ -496,7 +505,7 @@ function vBaby() {
       <div><div class="muted" style="font-size:11px;font-weight:600">To buy</div><div style="font-weight:800">${fmt(tot - bought - gifted)}</div></div>
     </div>
   </div>
-  <div class="seg" style="background:#ECE4EC"><button class="${B.view === 'area' ? 'on' : ''}" data-a="babyView" data-v="area">By area</button><button class="${B.view === 'month' ? 'on' : ''}" data-a="babyView" data-v="month">By month</button></div>
+  <div class="seg"><button class="${B.view === 'area' ? 'on' : ''}" data-a="babyView" data-v="area">By area</button><button class="${B.view === 'month' ? 'on' : ''}" data-a="babyView" data-v="month">By month</button></div>
   ${groups || '<div class="list"><div class="empty">Add the things you need with “+ Item”.</div></div>'}
   <div class="row-between"><span class="lbl">After birth · monthly</span><span class="muted" style="font-size:12px">starts ${ymLabel(ym(addMonths(new Date(dy, dm - 1, 1), 1)))}</span></div>
   <div class="list">${B.after.map(x => `<button class="li" data-a="babyAfter" data-id="${x.id}">${badge(x.name.includes('Formula') ? 'bottle' : 'drop', x.on ? '#12A594' : '#ADB5BD', 32)}<div class="main"><div class="t">${esc(x.name)}</div><div class="s">${x.on ? 'Monthly reminder on' : 'Tap to set a monthly amount'}</div></div><span class="amt">${x.amount ? fmt(x.amount) + '<span style="font-size:11px;color:var(--sub);font-weight:600"> /mo</span>' : ''}</span></button>`).join('')}<button class="li" data-a="babyAfterAdd" style="color:var(--accent);font-weight:700">${ico('plus', 18)} Add a monthly baby cost</button></div>
@@ -528,7 +537,7 @@ function vMore() {
     <button class="li" data-a="restore">${badge('upload', '#495057', 34)}<div class="main"><div class="t">Restore from backup</div><div class="s">Replaces all data on this phone</div></div>${ico('chev', 18)}</button>
     <button class="li" data-a="notif">${badge('bell', '#F76707', 34)}<div class="main"><div class="t">Notifications</div><div class="s">Phone alerts for due dates & limits — next update</div></div>${ico('chev', 18)}</button>
   </div>
-  <div class="muted" style="text-align:center;font-size:12px;padding:8px 0 4px">Money · v1.0 · no AI · your data stays on this phone</div>
+  <div class="muted" style="text-align:center;font-size:12px;padding:8px 0 4px">Budgie · v1.1 · no AI · your data stays on this phone</div>
   </div>`;
 }
 
@@ -549,7 +558,7 @@ function vTxList() {
   const title = f.cat ? cat(f.cat).name : f.acc ? acc(f.acc).name : f.trip ? (S.trips.find(t => t.id === f.trip) || {}).name : 'All transactions';
   const chips = [f.month ? `<span class="chip on">${ymLabel(f.month)}</span>` : '', f.cat ? `<span class="chip on">${esc(cat(f.cat).name)}</span>` : '', f.acc ? `<span class="chip on">${esc(acc(f.acc).name)}</span>` : ''].join('');
   let lastDay = '', rows = '';
-  for (const t of list.slice(0, 300)) { const d = t.date.slice(0, 7); if (d !== lastDay) { rows += `<div style="padding:10px 14px 4px;font-size:12px;font-weight:800;color:var(--sub);background:#FAFAFD">${ymLabel(d)}</div>`; lastDay = d; } rows += txRow(t); }
+  for (const t of list.slice(0, 300)) { const d = t.date.slice(0, 7); if (d !== lastDay) { rows += `<div style="padding:10px 14px 4px;font-size:12px;font-weight:800;color:var(--sub);background:var(--bg);--x:#FAFAFD">${ymLabel(d)}</div>`; lastDay = d; } rows += txRow(t); }
   return `<div class="page">${backHead(title)}
   <div class="searchbox">${ico('search', 18)}<input type="search" placeholder="Search notes (Turkish or English)" value="${esc(U.q)}" data-k="q" autocomplete="off"></div>
   ${chips ? `<div class="hscroll">${chips}<button class="chip" data-a="clearF">Clear</button></div>` : ''}
@@ -574,11 +583,11 @@ function vCats() {
 function vTrips() {
   return `<div class="page">${backHead('Trips', `<button data-a="editTrip" data-id="" style="font-weight:700;color:var(--accent);min-height:44px">+ Add</button>`)}
   <div class="muted">While a trip is active, every new expense is tagged with it automatically. Each trip shows its total, and its expenses keep their real categories.</div>
-  <div class="list">${S.trips.map(t => { const tx = S.tx.filter(x => x.trip === t.id && x.kind === 'expense'); const sum = tx.filter(x => (x.cur || 'TRY') === 'TRY').reduce((s, x) => s + x.amount, 0); const on = S.activeTrip === t.id; return `<div class="li">${badge('plane', on ? '#1098AD' : '#ADB5BD', 36)}<button class="main" style="text-align:left" data-a="allTx" data-trip="${t.id}"><div class="t">${esc(t.name)}${t.business ? ' <span class="tag">business</span>' : ''}</div><div class="s">${tx.length} expenses · ${fmt(sum)}</div></button><button class="pill" style="${on ? 'background:#1098AD;color:#fff' : 'background:#E8E6F2;color:#2E2A6B'};padding:6px 10px" data-a="tripActive" data-id="${t.id}">${on ? 'Active' : 'Start'}</button><button data-a="editTrip" data-id="${t.id}" aria-label="Edit trip" style="color:var(--sub);min-height:40px;padding:0 4px">${ico('edit', 18)}</button></div>`; }).join('')}</div></div>`;
+  <div class="list">${S.trips.map(t => { const tx = S.tx.filter(x => x.trip === t.id && x.kind === 'expense'); const sum = tx.filter(x => (x.cur || 'TRY') === 'TRY').reduce((s, x) => s + x.amount, 0); const on = S.activeTrip === t.id; return `<div class="li">${badge('plane', on ? '#1098AD' : '#ADB5BD', 36)}<button class="main" style="text-align:left" data-a="allTx" data-trip="${t.id}"><div class="t">${esc(t.name)}${t.business ? ' <span class="tag">business</span>' : ''}</div><div class="s">${tx.length} expenses · ${fmt(sum)}</div></button><button class="pill" style="${on ? 'background:#1098AD;color:#fff' : 'background:var(--chipbg);color:var(--ink)'};padding:6px 10px" data-a="tripActive" data-id="${t.id}">${on ? 'Active' : 'Start'}</button><button data-a="editTrip" data-id="${t.id}" aria-label="Edit trip" style="color:var(--sub);min-height:40px;padding:0 4px">${ico('edit', 18)}</button></div>`; }).join('')}</div></div>`;
 }
 
 /* ---------------- sheets ---------------- */
-function sheetWrap(inner, tint) { return `<div class="sheetbg" data-a="closeBg"><div class="sheet" style="${tint ? 'background-color:' + tint : ''}" data-stop="1">${inner}</div></div>`; }
+function sheetWrap(inner, tint) { return `<div class="sheetbg" data-a="closeBg"><div class="sheet" style="${tint ? 'background-color:' + tintC(tint) : ''}" data-stop="1">${inner}</div></div>`; }
 function sAdd() {
   const d = U.draft, a = acc(d.acc), curs = d.kind === 'transfer' ? accCurs(acc(d.from)) : accCurs(a);
   if (!curs.includes(d.cur)) d.cur = curs[0];
@@ -873,9 +882,18 @@ const A = {
   setDue() { const v = document.getElementById('due_v').value; if (v) { S.baby.due = v; save(); toast('Due date saved'); } },
 };
 
+function readJsonFile(f, cb) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { const d = JSON.parse(r.result); if (!d.accounts || !d.tx) throw 0; cb(d); } catch (e) { toast('This is not a Budgie file'); } };
+  r.onerror = () => toast('Could not read the file');
+  r.readAsText(f);
+}
 function pickJson(cb) {
-  const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json,.json';
-  i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { try { const d = JSON.parse(r.result); if (!d.accounts || !d.tx) throw 0; cb(d); } catch (e) { toast('Not a valid file'); } }; r.readAsText(f); };
+  const i = document.createElement('input'); i.type = 'file';
+  i.style.cssText = 'position:fixed;left:-9999px;opacity:0';
+  document.body.appendChild(i);
+  i.addEventListener('change', () => { readJsonFile(i.files[0], cb); setTimeout(() => i.remove(), 1000); });
   i.click();
 }
 function doBackup() {
@@ -922,10 +940,11 @@ function sOther() {
 function render() {
   if (U.welcome) { S = S || null; }
   if (!S && !U.welcome) return;
-  if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/icon-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Money</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><button class="btn" style="max-width:320px" data-a="importStart">Load my start file</button><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
-  if (U.locked) { app.innerHTML = `<div class="lock">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Money is locked</div><button class="btn" style="background:#fff;color:var(--accent);width:auto;padding:0 28px" data-a="unlock">Unlock with Face ID</button></div>`; return; }
+  if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/icon-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
+  if (U.locked) { app.innerHTML = `<div class="lock">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Budgie is locked</div><button class="btn" style="background:#fff;color:var(--accent);width:auto;padding:0 28px" data-a="unlock">Unlock with Face ID</button></div>`; return; }
   let main;
   document.body.style.backgroundColor = '';
+  document.body.dataset.v = U.view ? 'sub' : 'main';
   if (U.view) {
     const v = U.view.name;
     main = v === 'account' ? vAccount(U.view.id) : v === 'tx' ? vTxList() : v === 'scheds' ? vScheds() : v === 'cats' ? vCats() : v === 'trips' ? vTrips() : '';
@@ -944,6 +963,9 @@ app.addEventListener('click', ev => {
   if (el.dataset.a === 'closeBg') { if (ev.target === el) A.close(); return; }
   if (el.tagName === 'A') ev.preventDefault();
   fn(el, ev);
+});
+app.addEventListener('change', ev => {
+  if (ev.target.id === 'startFile') readJsonFile(ev.target.files[0], d => { S = d; U.welcome = false; save(); toast('Your data is loaded ✓'); });
 });
 app.addEventListener('input', ev => {
   const el = ev.target, k = el.dataset && el.dataset.k; if (!k) return;

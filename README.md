@@ -1,4 +1,4 @@
-# Money: setup guide
+# Budgie: setup guide
 
 Your own expense app. It has no AI, and your data stays only on your iPhone.
 
@@ -30,13 +30,13 @@ You get **two files**:
 
 1. Open that address in **Safari** (not Chrome).
 2. Tap **Share** → **Add to Home Screen** → **Add**.
-3. From now on, **always open "Money" from the home screen icon.**
+3. From now on, **always open "Budgie" from the home screen icon.**
    (The home-screen app keeps its own data, separate from Safari tabs.)
 
 ## Step 3: Load your data (once)
 
 1. Get `money-start.json` onto your phone: AirDrop it, or save it to **iCloud Drive** (Files app).
-2. Open Money from the home screen → **Load my start file** → pick the file in Files.
+2. Open Budgie from the home screen → **Load my start file** → pick the file in Files.
 3. On Home, tap **"Check your account balances"** and type today's balance for
    Garanti Bonus, Enpara and Cash (your credit cards already match your bank).
 4. Optional: **More → Face ID lock → Turn on**.

@@ -1,6 +1,6 @@
 {
-  "name": "Money",
-  "short_name": "Money",
+  "name": "Budgie",
+  "short_name": "Budgie",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

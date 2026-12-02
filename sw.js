@@ -1,5 +1,5 @@
 // Offline cache: the app works without internet after the first open.
-const C = 'money-v2';
+const C = 'money-v5';
 const FILES = ['./', 'index.html', 'app.js', 'dict.js', 'manifest.webmanifest',
   'assets/cards/vakif.jpg', 'assets/cards/ms.jpg', 'assets/cards/bonus.jpg', 'assets/cards/enpara.jpg', 'assets/cards/tkpay.jpg',
   'assets/icons/icon-180.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png'];
