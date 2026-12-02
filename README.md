@@ -3,7 +3,7 @@
 Your own expense app. It has no AI, and your data stays only on your iPhone.
 
 You get **two files**:
-- **money-app.zip**: the app itself (no personal data inside, safe to put online)
+- **budgie-app.zip**: the app itself (no personal data inside, safe to put online)
 - **money-start.json**: YOUR data (cards, scheduled payments, baby list, Spendee history).
   **Never upload this one to GitHub.** You only open it on your phone.
 
@@ -13,18 +13,18 @@ You get **two files**:
 
 1. Go to **github.com** and create a free account (or sign in).
 2. Top right **+** → **New repository**
-   - Name: `money`
+   - Name: `budget`
    - Public
    - Click **Create repository**
 3. On the new page click **uploading an existing file**.
-4. Unzip `money-app.zip` on your computer, then drag **everything inside the folder**
+4. Unzip `budgie-app.zip` on your computer, then drag **everything inside the folder**
    (index.html, app.js, dict.js, sw.js, manifest.webmanifest, the `assets` folder, README.md)
    into the upload box → **Commit changes**.
 5. In the repository: **Settings** → **Pages** (left menu)
    - Source: **Deploy from a branch**
    - Branch: **main**, folder **/ (root)** → **Save**
 6. Wait 1–2 minutes. Your app address appears at the top of the Pages page, like:
-   `https://YOUR-NAME.github.io/money/`
+   `https://YOUR-NAME.github.io/budget/`
 
 ## Step 2: Install it on your iPhone
 
@@ -45,7 +45,7 @@ You get **two files**:
 ## Step 4: Quick add with Back Tap (optional)
 
 1. Open the **Shortcuts** app → **+** → add action **Open URLs**
-   → URL: `https://YOUR-NAME.github.io/money/#add` → name it "Add expense".
+   → URL: `https://YOUR-NAME.github.io/budget/#add` → name it "Add expense".
 2. **Settings → Accessibility → Touch → Back Tap → Double Tap** → choose "Add expense".
    Double-tap the back of your iPhone and Quick add opens.
 

@@ -1,8 +1,8 @@
 // Offline cache: the app works without internet after the first open.
-const C = 'money-v5';
+const C = 'budgie-v6';
 const FILES = ['./', 'index.html', 'app.js', 'dict.js', 'manifest.webmanifest',
   'assets/cards/vakif.jpg', 'assets/cards/ms.jpg', 'assets/cards/bonus.jpg', 'assets/cards/enpara.jpg', 'assets/cards/tkpay.jpg',
-  'assets/icons/icon-180.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png'];
+  'assets/icons/budgie-180.png', 'assets/icons/budgie-192.png', 'assets/icons/budgie-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
