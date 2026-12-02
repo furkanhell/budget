@@ -244,11 +244,16 @@ function applyTheme() {
   const d = isDark(); document.documentElement.classList.toggle('dark', d);
   const m = document.getElementById('themeMeta'); if (m) m.content = d ? '#0D1130' : '#F4F2FF';
 }
-function tintC(c) { /* card tints get a deep navy version in dark mode */
+function tintC(c) { /* card tints: pale in light mode, a deep version of the same colour in dark mode */
   if (!c || !isDark()) return c;
   const h = c.replace('#', ''); if (h.length !== 6) return '#0D1130';
-  const n = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), b = [13, 17, 48];
-  return '#' + n.map((v, i) => Math.round(b[i] * .78 + v * .22).toString(16).padStart(2, '0')).join('');
+  let [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let hu = 0;
+  if (d) hu = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hu = (hu * 60 + 360) % 360; const sat = d < 0.04 ? 0.12 : 0.55, L = 0.2;
+  const C = (1 - Math.abs(2 * L - 1)) * sat, X = C * (1 - Math.abs((hu / 60) % 2 - 1)), m = L - C / 2;
+  const [r1, g1, b1] = hu < 60 ? [C, X, 0] : hu < 120 ? [X, C, 0] : hu < 180 ? [0, C, X] : hu < 240 ? [0, X, C] : hu < 300 ? [X, 0, C] : [C, 0, X];
+  return '#' + [r1, g1, b1].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
 }
 if (DARKQ.addEventListener) DARKQ.addEventListener('change', () => { applyTheme(); render(); });
 const acc = id => S.accounts.find(a => a.id === id) || { id, name: id, type: 'debit', color: '#868E96', tint: '#F6F5FB' };
