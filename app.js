@@ -156,11 +156,50 @@ function buildReminders() {
   /* several reminders at the same moment become one notification */
   const groups = {};
   for (const r of out) (groups[r.at + '|' + r.off] = groups[r.at + '|' + r.off] || []).push(r);
-  return Object.values(groups).map(g => g.length === 1 ? { id: g[0].id, at: g[0].at, title: g[0].title, body: g[0].body } : {
+  const res = Object.values(groups).map(g => g.length === 1 ? { id: g[0].id, at: g[0].at, title: g[0].title, body: g[0].body } : {
     id: 'grp-' + g.map(r => r.id).sort().join('+').slice(0, 60), at: g[0].at,
     title: g.length + ' payments ' + whenTxt(g[0].off),
     body: g.map(r => r.name + ' ' + r.short).join(' · ')
   });
+  /* baby list: one summary on the 1st of the month */
+  const nowD = new Date();
+  let first = new Date(nowD.getFullYear(), nowD.getMonth(), 1, n.hour, 0, 0);
+  if (first.getTime() < now - 3600e3) first = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 1, n.hour, 0, 0);
+  const fm = ym(first);
+  const due = (S.baby.items || []).filter(i => i.state === 'todo' && i.by && i.by <= fm);
+  if (due.length) res.push({ id: 'baby-' + fm, at: first.toISOString(), title: due.length + ' baby item' + (due.length > 1 ? 's' : '') + ' to buy by ' + MONTHS_L[first.getMonth()], body: due.slice(0, 3).map(i => i.name).join(' · ') + (due.length > 3 ? ' +' + (due.length - 3) + ' more' : '') });
+  /* backup: when 2 weeks pass without one */
+  const base = S.settings.lastBackup || n.since || now;
+  const b = new Date(base + 14 * 864e5); b.setHours(n.hour, 0, 0, 0);
+  while (b.getTime() < now - 3600e3) b.setDate(b.getDate() + 7); /* then once a week until you back up */
+  res.push({ id: 'backup-' + ymd(new Date(base)), at: b.toISOString(), title: 'Time for a Budgie backup', body: S.settings.lastBackup ? 'Last backup was 2 weeks ago. More → Back up now.' : 'No backup yet. More → Back up now.' });
+  return res;
+}
+/* spending limits: shown right away on this phone (80% and 100%, once each per month) */
+async function checkLimits() {
+  const n = NS(); if (!n.on) return;
+  let changed = false;
+  if (!n.since) { n.since = Date.now(); changed = true; }
+  if (!window.Notification || Notification.permission !== 'granted') { if (changed) save(); return; }
+  n.limSent = n.limSent || {};
+  const m = ym(new Date()), st = monthStats(m), fire = [];
+  for (const c of S.cats) {
+    if (!c.limit || c.type !== 'exp') continue;
+    const v = st.byCat[c.id] || 0, pct = v / c.limit;
+    for (const lvl of [100, 80]) {
+      const k = c.id + '|' + m + '|' + lvl;
+      if (pct * 100 >= lvl && !n.limSent[k]) {
+        n.limSent[c.id + '|' + m + '|80'] = 1; n.limSent[k] = 1; changed = true;
+        if (n.limInit) fire.push({ title: lvl === 100 ? c.name + ': over this month\'s limit' : c.name + ': 80% of this month\'s limit used', body: fmt(v) + ' of ' + fmt(c.limit) + ' spent' });
+        break;
+      }
+    }
+  }
+  for (const k of Object.keys(n.limSent)) if (k.split('|')[1] < ym(addMonths(new Date(), -2))) delete n.limSent[k];
+  if (!n.limInit) { n.limInit = true; save(); return; } /* first run: don't alert for what is already over */
+  if (changed) save();
+  if (!fire.length) return;
+  try { const reg = await navigator.serviceWorker.ready; for (const f of fire) await reg.showNotification(f.title, { body: f.body, icon: 'assets/icons/budgie-192.png', tag: 'limit-' + f.title }); } catch (e) {}
 }
 async function notifPost(path, body) {
   const r = await fetch(notifUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: NS().token }, body || {})) });
@@ -168,6 +207,7 @@ async function notifPost(path, body) {
 }
 async function syncNotif(force) {
   const n = NS(); if (!n.on || !notifUrl()) return;
+  try { await checkLimits(); } catch (e) {}
   const items = buildReminders(), sig = JSON.stringify(items);
   if (!force && sig === notifSig) return;
   try { const d = await notifPost('/sync', { items }); notifSig = sig; n.lastSync = Date.now(); n.count = d.count; n.err = ''; }
@@ -188,7 +228,7 @@ async function notifTurnOn() {
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(info.key) });
     if (!n.token) n.token = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
     await notifPost('/register', { sub: sub.toJSON() });
-    n.on = true; notifSig = ''; await syncNotif(true); save(); render();
+    n.on = true; if (!n.since) n.since = Date.now(); notifSig = ''; await syncNotif(true); save(); render();
     toast('Notifications are on ✓');
   } catch (e) { n.err = String(e.message || e); save(); render(); toast('Could not turn on: ' + n.err); }
 }
@@ -1142,7 +1182,7 @@ document.addEventListener('visibilitychange', () => {
   render();
   queueNotifSync();
 })();
-window.__money = { get S() { return S; }, U, buildReminders, statement, balAt, balances, cardInfo, upcoming, monthStats };
+window.__money = { get S() { return S; }, U, buildReminders, checkLimits, statement, balAt, balances, cardInfo, upcoming, monthStats };
 })();
 
 function fitAmt(el){ if(!el) return; const c=fitAmt.c||(fitAmt.c=document.createElement('canvas').getContext('2d')); const cs=getComputedStyle(el); c.font=cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily; const w=c.measureText(el.value||el.placeholder||'0').width; const ls=parseFloat(cs.letterSpacing)||0; el.style.width=Math.ceil(w+ls*(el.value||'0').length+4)+'px'; }
