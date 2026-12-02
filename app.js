@@ -567,6 +567,7 @@ function catStack(by) {
 
 function vMonth() {
   const m = U.month, cur = U.mcur, mc = U.mcard || '', st = monthStats(m, cur, mc);
+  if (mc) { document.body.style.backgroundColor = tintC(acc(mc).tint) || ''; document.body.dataset.v = 'sub'; } /* card colour like Quick add */
   const left = st.earned - st.spent - st.invested;
   const base = Math.max(st.earned, st.spent + st.invested, 1);
   const accRows = S.accounts.filter(a => (st.byAcc[a.id] || 0) > 0).sort((x, y) => (st.byAcc[y.id] || 0) - (st.byAcc[x.id] || 0));
@@ -581,7 +582,7 @@ function vMonth() {
   return `<div class="page">
   <div class="top"><div><div class="kicker" style="display:flex;align-items:center;gap:4px"><button data-a="mPrev" aria-label="Previous month" style="min-height:32px;padding:0 6px;color:var(--accent)">${ico('back', 16)}</button>${ymLabel(m)}<button data-a="mNext" aria-label="Next month" style="min-height:32px;padding:0 6px;color:var(--accent)">${ico('chev', 16)}</button></div><h1>This month</h1></div>
   <div class="seg" style="flex:0 0 auto">${['TRY', 'USD', 'EUR'].map(c => `<button class="${cur === c ? 'on' : ''}" data-a="mcur" data-c="${c}">${c === 'TRY' ? 'TL' : c}</button>`).join('')}</div></div>
-  ${mc ? `<div class="hero" style="gap:4px"><div class="k">Spent with ${esc(acc(mc).name)}</div><div style="font-size:26px;font-weight:800">${fmt(st.spent, cur)}</div><div class="k">${monthTx(m).filter(t => t.kind === 'expense' && t.acc === mc && (t.cur || 'TRY') === cur).length} expenses this month</div></div>` : `  <div class="hero" style="gap:12px">
+  ${mc ? `<div class="hero" style="gap:4px;background:${acc(mc).color}"><div class="k">Spent with ${esc(acc(mc).name)}</div><div style="font-size:26px;font-weight:800">${fmt(st.spent, cur)}</div><div class="k">${monthTx(m).filter(t => t.kind === 'expense' && t.acc === mc && (t.cur || 'TRY') === cur).length} expenses this month</div></div>` : `  <div class="hero" style="gap:12px">
     <div class="grid3"><div><div class="k">Earned</div><div style="font-size:18px;font-weight:800">${fmt(st.earned, cur)}</div></div><div><div class="k">Spent</div><div style="font-size:18px;font-weight:800">${fmt(st.spent, cur)}</div></div><div><div class="k">Left</div><div style="font-size:18px;font-weight:800">${fmt(left, cur)}</div></div></div>
     <div class="stack" style="height:10px;background:var(--accent2)"><div style="flex:0 0 ${st.spent / base * 100}%;background:#fff"></div><div style="flex:0 0 ${st.invested / base * 100}%;background:#FFC857"></div></div>
     <div class="legend" style="color:#DCD4FF;font-weight:600;font-size:11px"><span><i style="background:#fff"></i>Spent</span><span><i style="background:#FFC857"></i>Invested ${fmt(st.invested, cur)}</span><span><i style="background:var(--accent2);box-shadow:inset 0 0 0 1px #B9AAFF"></i>Left</span></div>
