@@ -60,6 +60,7 @@ const IC = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M15 18l-6-6 6-6"/>',
   chev: '<path d="M9 18l6-6-6-6"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/>',
   card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
@@ -129,13 +130,19 @@ function save() {
 /* ---------------- lookups ---------------- */
 
 const DARKQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches: false };
+function themePref() { return (S && S.settings && S.settings.theme) || 'auto'; }
+function isDark() { const t = themePref(); return t === 'dark' || (t === 'auto' && DARKQ.matches); }
+function applyTheme() {
+  const d = isDark(); document.documentElement.classList.toggle('dark', d);
+  const m = document.getElementById('themeMeta'); if (m) m.content = d ? '#0D1130' : '#F4F2FF';
+}
 function tintC(c) { /* card tints get a deep navy version in dark mode */
-  if (!c || !DARKQ.matches) return c;
+  if (!c || !isDark()) return c;
   const h = c.replace('#', ''); if (h.length !== 6) return '#0D1130';
   const n = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)), b = [13, 17, 48];
   return '#' + n.map((v, i) => Math.round(b[i] * .78 + v * .22).toString(16).padStart(2, '0')).join('');
 }
-if (DARKQ.addEventListener) DARKQ.addEventListener('change', () => render());
+if (DARKQ.addEventListener) DARKQ.addEventListener('change', () => { applyTheme(); render(); });
 const acc = id => S.accounts.find(a => a.id === id) || { id, name: id, type: 'debit', color: '#868E96', tint: '#F6F5FB' };
 const cat = id => S.cats.find(c => c.id === id) || { id, name: 'Other', icon: 'dots', color: '#868E96' };
 const activeAccs = () => S.accounts.filter(a => !a.archived);
@@ -529,6 +536,7 @@ function vMore() {
   </div>
   <span class="lbl">Safety</span>
   <div class="list">
+    <div class="li" style="flex-wrap:wrap">${badge('moon', '#3B3F8C', 34)}<div class="main"><div class="t">Theme</div><div class="s">${themePref() === 'auto' ? 'Follows your iPhone' : themePref() === 'dark' ? 'Always dark' : 'Always light'}</div></div><div class="seg" style="width:100%">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${themePref() === k ? 'on' : ''}" data-a="setTheme" data-v="${k}">${l}</button>`).join('')}</div></div>
     <button class="li" data-a="faceid">${badge('lock', '#15161C', 34)}<div class="main"><div class="t">Face ID lock</div><div class="s">${S.settings.lockId ? 'On · locks after 1 minute away' : 'Off'}</div></div>${ico('chev', 18)}</button>
     <button class="li" data-a="backup">${badge('download', '#1C7ED6', 34)}<div class="main"><div class="t">Back up now</div><div class="s">${S.settings.lastBackup ? 'Last: ' + dShort(new Date(S.settings.lastBackup)) : 'Never'} · save the file to iCloud Drive</div></div>${ico('chev', 18)}</button>
     <button class="li" data-a="restore">${badge('upload', '#495057', 34)}<div class="main"><div class="t">Restore from backup</div><div class="s">Replaces all data on this phone</div></div>${ico('chev', 18)}</button>
@@ -845,6 +853,7 @@ const A = {
       S.settings.lockId = btoa(String.fromCharCode(...new Uint8Array(cred.rawId))); save(); U.sheet = null; toast('Face ID lock is on');
     } catch (e) { toast('Face ID not available here (open the app from your home screen)'); }
   },
+  setTheme(el) { S.settings.theme = el.dataset.v; save(); render(); },
   disableLock() { S.settings.lockId = null; save(); U.sheet = null; toast('Face ID lock is off'); },
   unlock() { unlock(); },
   notif() { U.sheet = { type: 'notif' }; render(); },
@@ -935,6 +944,7 @@ function sOther() {
 
 /* ---------------- render ---------------- */
 function render() {
+  applyTheme();
   if (U.welcome) { S = S || null; }
   if (!S && !U.welcome) return;
   if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/budgie-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
