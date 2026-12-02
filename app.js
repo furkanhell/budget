@@ -388,10 +388,11 @@ function loanInfo(s) {
 
 /* month stats */
 function monthTx(ymStr) { return S.tx.filter(t => t.date.slice(0, 7) === ymStr); }
-function monthStats(ymStr, cur = 'TRY') {
+function monthStats(ymStr, cur = 'TRY', acc = '') {
   const r = { earned: 0, spent: 0, invested: 0, byCat: {}, byAcc: {} };
   for (const t of monthTx(ymStr)) {
     if ((t.cur || 'TRY') !== cur) continue;
+    if (acc && t.acc !== acc) continue;
     if (t.kind === 'income') r.earned += t.amount;
     else if (t.kind === 'expense') { r.spent += t.amount; r.byCat[t.cat] = (r.byCat[t.cat] || 0) + t.amount; r.byAcc[t.acc] = (r.byAcc[t.acc] || 0) + t.amount; }
     else if (t.kind === 'invest') r.invested += t.amount;
@@ -545,6 +546,7 @@ function vAccount(id) {
   ${cardFace(a, '100%', 'auto', 'aspect-ratio:1.586;border-radius:18px')}
   ${body}
   ${up.length ? `<span class="lbl">Upcoming from this account</span><div class="list">${up.map(upRow).join('')}</div>` : ''}
+  ${(() => { const am = U.accMonth || ym(new Date()), st2 = monthStats(am, 'TRY', id); return `<div class="row-between"><span class="lbl">Spending by category</span><div style="display:flex;align-items:center;gap:2px"><button data-a="accMPrev" style="min-height:32px;padding:0 8px;color:var(--accent);font-size:18px">‹</button><button data-a="accMNow" style="font-weight:800;font-size:13px;min-width:92px">${MONTHS_L[+am.slice(5) - 1].slice(0, 3)} ${am.slice(0, 4)}</button><button data-a="accMNext" style="min-height:32px;padding:0 8px;color:var(--accent);font-size:18px">›</button></div></div>${donutHtml(st2.byCat, 'TRY', am, id)}`; })()}
   <div class="row-between"><span class="lbl">Latest on this account</span><a href="#" data-a="allTx" data-acc="${id}">See all</a></div>
   <div class="list">${tx.slice(0, 8).map(t => txRow(t, { noThumb: true })).join('') || '<div class="empty">No transactions</div>'}</div>
   <button class="btn" data-a="add" data-acc="${id}">${ico('plus', 18)} Add expense</button>
@@ -564,32 +566,33 @@ function catStack(by) {
 }
 
 function vMonth() {
-  const m = U.month, cur = U.mcur, st = monthStats(m, cur);
+  const m = U.month, cur = U.mcur, mc = U.mcard || '', st = monthStats(m, cur, mc);
   const left = st.earned - st.spent - st.invested;
   const base = Math.max(st.earned, st.spent + st.invested, 1);
   const accRows = S.accounts.filter(a => (st.byAcc[a.id] || 0) > 0).sort((x, y) => (st.byAcc[y.id] || 0) - (st.byAcc[x.id] || 0));
   const totAcc = accRows.reduce((s, a) => s + st.byAcc[a.id], 0) || 1;
-  const catsAll = S.cats.filter(c => c.type === 'exp' && ((st.byCat[c.id] || 0) > 0 || (cur === 'TRY' && c.limit))).sort((a, b) => (st.byCat[b.id] || 0) - (st.byCat[a.id] || 0));
+  const catsAll = S.cats.filter(c => c.type === 'exp' && ((st.byCat[c.id] || 0) > 0 || (cur === 'TRY' && c.limit && !mc))).sort((a, b) => (st.byCat[b.id] || 0) - (st.byCat[a.id] || 0));
   const limRows = catsAll.map(c => {
-    const v = st.byCat[c.id] || 0, lim = cur === 'TRY' ? c.limit : 0, pct = lim ? Math.round(v / lim * 100) : 0;
+    const v = st.byCat[c.id] || 0, lim = cur === 'TRY' && !mc ? c.limit : 0, pct = lim ? Math.round(v / lim * 100) : 0;
     const over = lim && pct > 100, warn = lim && pct >= 80 && !over;
     const pill = lim ? `<span class="pill" style="${over ? 'background:#D9363E;color:#fff' : warn ? 'background:#F5A524;color:#15161C' : 'background:var(--chipbg);color:var(--sub)'}">${over ? 'Over ' : ''}${pct}%</span>` : '';
-    return `<button class="li" data-a="allTx" data-cat="${c.id}" data-month="${m}">${badge(c.icon, c.color, 36)}<div class="main" style="display:flex;flex-direction:column;gap:6px"><div class="row-between" style="font-size:14px"><span style="font-weight:700">${esc(c.name)}</span><span><b>${fmt(v, cur)}</b>${lim ? ` <span style="color:var(--sub)">/ ${nf0.format(lim)}</span>` : ''}</span></div>${lim ? `<div style="display:flex;align-items:center;gap:8px"><div class="bar" style="flex:1;height:7px"><div style="width:${Math.min(100, pct)}%;background:${c.color}"></div></div>${pill}</div>` : ''}</div></button>`;
+    return `<button class="li" data-a="allTx" data-cat="${c.id}" data-month="${m}" data-acc="${mc}">${badge(c.icon, c.color, 36)}<div class="main" style="display:flex;flex-direction:column;gap:6px"><div class="row-between" style="font-size:14px"><span style="font-weight:700">${esc(c.name)}</span><span><b>${fmt(v, cur)}</b>${lim ? ` <span style="color:var(--sub)">/ ${nf0.format(lim)}</span>` : ''}</span></div>${lim ? `<div style="display:flex;align-items:center;gap:8px"><div class="bar" style="flex:1;height:7px"><div style="width:${Math.min(100, pct)}%;background:${c.color}"></div></div>${pill}</div>` : ''}</div></button>`;
   }).join('');
   return `<div class="page">
   <div class="top"><div><div class="kicker" style="display:flex;align-items:center;gap:4px"><button data-a="mPrev" aria-label="Previous month" style="min-height:32px;padding:0 6px;color:var(--accent)">${ico('back', 16)}</button>${ymLabel(m)}<button data-a="mNext" aria-label="Next month" style="min-height:32px;padding:0 6px;color:var(--accent)">${ico('chev', 16)}</button></div><h1>This month</h1></div>
   <div class="seg" style="flex:0 0 auto">${['TRY', 'USD', 'EUR'].map(c => `<button class="${cur === c ? 'on' : ''}" data-a="mcur" data-c="${c}">${c === 'TRY' ? 'TL' : c}</button>`).join('')}</div></div>
-  <div class="hero" style="gap:12px">
+  ${mc ? `<div class="hero" style="gap:4px"><div class="k">Spent with ${esc(acc(mc).name)}</div><div style="font-size:26px;font-weight:800">${fmt(st.spent, cur)}</div><div class="k">${monthTx(m).filter(t => t.kind === 'expense' && t.acc === mc && (t.cur || 'TRY') === cur).length} expenses this month</div></div>` : `  <div class="hero" style="gap:12px">
     <div class="grid3"><div><div class="k">Earned</div><div style="font-size:18px;font-weight:800">${fmt(st.earned, cur)}</div></div><div><div class="k">Spent</div><div style="font-size:18px;font-weight:800">${fmt(st.spent, cur)}</div></div><div><div class="k">Left</div><div style="font-size:18px;font-weight:800">${fmt(left, cur)}</div></div></div>
     <div class="stack" style="height:10px;background:var(--accent2)"><div style="flex:0 0 ${st.spent / base * 100}%;background:#fff"></div><div style="flex:0 0 ${st.invested / base * 100}%;background:#FFC857"></div></div>
     <div class="legend" style="color:#DCD4FF;font-weight:600;font-size:11px"><span><i style="background:#fff"></i>Spent</span><span><i style="background:#FFC857"></i>Invested ${fmt(st.invested, cur)}</span><span><i style="background:var(--accent2);box-shadow:inset 0 0 0 1px #B9AAFF"></i>Left</span></div>
-  </div>
-  ${accRows.length ? `<span class="lbl">Spending by card</span><div class="scroller" style="gap:12px">${accRows.map(a => `<button data-a="openAcc" data-id="${a.id}" style="flex:0 0 128px;display:flex;flex-direction:column;gap:6px;text-align:left">${cardFace(a, '128px', '80px', 'border-radius:10px')}<span style="font-size:15px;font-weight:800">${fmt(st.byAcc[a.id], cur)}</span><span style="font-size:11px;color:var(--sub);margin-top:-4px">${esc(a.name)} · ${Math.round(st.byAcc[a.id] / totAcc * 100)}%</span><span class="bar" style="height:5px;display:block"><span style="display:block;height:5px;border-radius:99px;width:${st.byAcc[a.id] / totAcc * 100}%;background:var(--accent)"></span></span></button>`).join('')}</div>` : ''}
-  <div class="row-between"><span class="lbl">Categories${cur === 'TRY' ? ' & limits' : ''}</span><span class="muted" style="font-size:12px">${cur === 'TRY' ? 'alerts at 80% · 100%' : ''}</span></div>
+  </div>`}
+  ${cardPicker(mc, 'mcard')}
+  ${accRows.length && !mc ? `<span class="lbl">Spending by card</span><div class="scroller" style="gap:12px">${accRows.map(a => `<button data-a="openAcc" data-id="${a.id}" style="flex:0 0 128px;display:flex;flex-direction:column;gap:6px;text-align:left">${cardFace(a, '128px', '80px', 'border-radius:10px')}<span style="font-size:15px;font-weight:800">${fmt(st.byAcc[a.id], cur)}</span><span style="font-size:11px;color:var(--sub);margin-top:-4px">${esc(a.name)} · ${Math.round(st.byAcc[a.id] / totAcc * 100)}%</span><span class="bar" style="height:5px;display:block"><span style="display:block;height:5px;border-radius:99px;width:${st.byAcc[a.id] / totAcc * 100}%;background:var(--accent)"></span></span></button>`).join('')}</div>` : ''}
+  <div class="row-between"><span class="lbl">Categories${cur === 'TRY' && !mc ? ' & limits' : ''}</span><span class="muted" style="font-size:12px">${cur === 'TRY' && !mc ? 'alerts at 80% · 100%' : ''}</span></div>
   <div class="list">${limRows || '<div class="empty">No spending this month</div>'}</div>
   <div class="grid2"><button class="btn" data-a="mailReport" data-m="${m}">${ico('mail', 18)} Email report</button><button class="btn ghost" data-a="shareReport" data-m="${m}">Share report</button></div>
   <button class="muted" data-a="reportEmail" style="font-size:12px;text-align:center;min-height:28px">${MONTHS_L[+m.slice(5) - 1]} report goes to ${esc(S.settings.reportEmail || 'furknyucl23@gmail.com')} · change</button>
-  ${trendsHtml(cur)}
+  ${trendsHtml(cur, mc, m)}
   </div>`;
 }
 
@@ -625,13 +628,33 @@ function reportText(m) {
   return { subject: 'Budgie report · ' + name, body: L.join('\n') };
 }
 
+/* ---------- card picker (mini cards) & donut ---------- */
+function cardPicker(sel, key) {
+  const all = `<button class="accbtn ${!sel ? 'on' : ''}" data-a="pickFilterCard" data-key="${key}" data-id=""><span class="th" style="background:linear-gradient(125deg,#EE5C8E,#A24CC8 45%,#4F72E3);font-size:13px">All</span><span class="n">All cards</span></button>`;
+  return `<div class="scroller" style="gap:8px;padding:4px 2px 2px">${all}${activeAccs().map(x => `<button class="accbtn ${x.id === sel ? 'on' : ''}" data-a="pickFilterCard" data-key="${key}" data-id="${x.id}"><span class="th ccard" style="background-color:${x.color};${(x.imgData || x.img) ? `background-image:url('${x.imgData || x.img}')` : ''}">${(x.imgData || x.img) ? '' : esc(x.type === 'fx' ? x.cur : x.type === 'cash' ? 'Cash' : x.name.slice(0, 6))}</span><span class="n">${esc(x.name)}</span></button>`).join('')}</div>`;
+}
+function donutHtml(byCat, cur, m, acc) {
+  const ent = Object.entries(byCat).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]), tot = ent.reduce((s, e) => s + e[1], 0);
+  if (!tot) return '<div class="empty">No spending this month</div>';
+  const R = 70, r = 46, C = 90; let a0 = -Math.PI / 2, arcs = '';
+  for (const [k, v] of ent) {
+    const a1 = a0 + v / tot * Math.PI * 2, large = a1 - a0 > Math.PI ? 1 : 0, c = cat(k);
+    const P = (rad, a) => (C + rad * Math.cos(a)).toFixed(2) + ' ' + (C + rad * Math.sin(a)).toFixed(2);
+    arcs += ent.length === 1 ? `<circle cx="${C}" cy="${C}" r="${(R + r) / 2}" fill="none" stroke="${c.color}" stroke-width="${R - r}"/>` : `<path d="M${P(R, a0)} A${R} ${R} 0 ${large} 1 ${P(R, a1)} L${P(r, a1)} A${r} ${r} 0 ${large} 0 ${P(r, a0)} Z" fill="${c.color}" stroke="var(--card)" stroke-width="1.5"/>`;
+    a0 = a1;
+  }
+  const short = v => v >= 1e3 ? Math.round(v / 1e3) + 'k' : Math.round(v) + '';
+  const rows = ent.map(([k, v]) => { const c = cat(k); return `<button class="li" data-a="allTx" data-cat="${k}" data-month="${m}" data-acc="${acc}" style="padding:9px 14px">${badge(c.icon, c.color, 30)}<div class="main"><div class="t" style="font-size:14px">${esc(c.name)}</div></div><span class="muted" style="font-size:12px;margin-right:8px">${Math.round(v / tot * 100)}%</span><span class="amt" style="font-size:14px">${fmt(v, cur)}</span></button>`; }).join('');
+  return `<div class="box" style="display:flex;justify-content:center;padding:14px"><svg viewBox="0 0 180 180" width="190" height="190">${arcs}<text x="90" y="86" text-anchor="middle" font-size="11" font-weight="600" fill="var(--sub)">Spent</text><text x="90" y="104" text-anchor="middle" font-size="17" font-weight="800" fill="var(--ink)">${(SYM[cur] || '') + ' ' + short(tot)}</text></svg></div><div class="list">${rows}</div>`;
+}
+
 /* ---------- Trends: last 12 months ---------- */
-function trendsHtml(cur) {
-  const first = S.tx.filter(t => t.kind === 'expense').reduce((a, t) => t.date < a ? t.date : a, '9999');
+function trendsHtml(cur, acc = '', curM = ym(new Date())) {
+  const first = S.tx.filter(t => t.kind === 'expense' && (!acc || t.acc === acc)).reduce((a, t) => t.date < a ? t.date : a, '9999');
   if (first === '9999') return '';
   const now = new Date(), months = [];
   for (let i = 11; i >= 0; i--) { const m = ym(addMonths(now, -i)); if (m >= first.slice(0, 7)) months.push(m); }
-  const data = months.map(m => ({ m, st: monthStats(m, cur) }));
+  const data = months.map(m => ({ m, st: monthStats(m, cur, acc) }));
   const tot = {}; for (const d of data) for (const [k, v] of Object.entries(d.st.byCat)) tot[k] = (tot[k] || 0) + v;
   const top = Object.entries(tot).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(e => e[0]);
   const sel = U.trendCat && tot[U.trendCat] ? U.trendCat : '';
@@ -659,9 +682,10 @@ function trendsHtml(cur) {
   const avgLine = avg ? `<line x1="0" x2="${W}" y1="${ay}" y2="${ay}" stroke="var(--ink)" stroke-opacity=".45" stroke-dasharray="4 4"/><text x="${W}" y="${ay - 4}" text-anchor="end" font-size="9.5" font-weight="700" fill="var(--sub)">avg ${short(avg)}</text>` : '';
   const chips = `<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px"><button class="chip ${sel ? '' : 'on'}" data-a="trendCat" data-c="" style="min-height:30px;font-size:12px">All</button>${top.map(k => { const c = cat(k); return `<button class="chip ${sel === k ? 'on' : ''}" data-a="trendCat" data-c="${k}" style="min-height:30px;font-size:12px;white-space:nowrap"><i style="width:9px;height:9px;border-radius:3px;background:${c.color};display:inline-block"></i>${esc(c.name)}</button>`; }).join('')}</div>`;
   /* top places this year */
-  const y0 = String(now.getFullYear()), by = {};
+  const pm = U.placesMode === 'year' ? 'year' : 'month', pfx = pm === 'year' ? curM.slice(0, 4) : curM, by = {};
   for (const t of S.tx) {
-    if (t.kind !== 'expense' || (t.cur || 'TRY') !== cur || !t.date.startsWith(y0)) continue;
+    if (t.kind !== 'expense' || (t.cur || 'TRY') !== cur || !t.date.startsWith(pfx)) continue;
+    if (acc && t.acc !== acc) continue;
     if (sel && t.cat !== sel) continue;
     const key = (t.note || cat(t.cat).name).split(/[-·(]/)[0].trim().toLocaleLowerCase('tr');
     if (!by[key]) by[key] = { name: (t.note || cat(t.cat).name).split(/[-·(]/)[0].trim(), v: 0, n: 0, c: cat(t.cat) };
@@ -673,7 +697,8 @@ function trendsHtml(cur) {
   <div class="box" style="display:flex;flex-direction:column;gap:10px">${chips}
   <svg viewBox="0 -14 ${W} ${H + 34}" width="100%" style="display:block;overflow:visible">${avgLine}${bars}</svg>
   <div class="muted" style="font-size:12px">${avg ? 'Average ' + fmt(avg, cur) + ' per month (finished months)' : ''}${sel ? '' : ' · biggest: ' + (() => { const b = series.slice().sort((a, b) => b.total - a.total)[0]; return MONTHS_L[+b.m.slice(5) - 1] + ' ' + fmt(b.total, cur); })()}</div></div>
-  ${places.length ? `<span class="lbl">Top places ${y0}${sel ? ' · ' + esc(cat(sel).name) : ''}</span><div class="list">${placeRows}</div>` : ''}`;
+  <div class="row-between"><span class="lbl">Top places${sel ? ' · ' + esc(cat(sel).name) : ''}</span><div class="seg" style="flex:0 0 auto"><button class="${pm === 'month' ? 'on' : ''}" data-a="placesMode" data-v="month">${MONTHS_L[+curM.slice(5) - 1].slice(0, 3)}</button><button class="${pm === 'year' ? 'on' : ''}" data-a="placesMode" data-v="year">${curM.slice(0, 4)}</button></div></div>
+  <div class="list">${placeRows || '<div class="empty">No spending here</div>'}</div>`;
 }
 
 function vBaby() {
@@ -972,7 +997,7 @@ const A = {
     }
   },
   delTx() { if (!confirm('Delete this transaction?')) return; const id = U.draft ? U.draft.editing : U.sheet.id; S.tx = S.tx.filter(x => x.id !== id); for (const k in S.paid) if (S.paid[k] === id) delete S.paid[k]; save(); U.sheet = null; toast('Deleted'); },
-  openAcc(el) { open({ name: 'account', id: el.dataset.id, prev: U.view }); },
+  openAcc(el) { U.accMonth = null; open({ name: 'account', id: el.dataset.id, prev: U.view }); },
   allTx(el, ev) { ev.preventDefault(); U.q = ''; open({ name: 'tx', acc: el.dataset.acc || '', cat: el.dataset.cat || '', month: el.dataset.month || '', trip: el.dataset.trip || '', prev: U.view }); },
   clearF() { U.view = { name: 'tx', prev: U.view.prev }; render(); },
   scheds(el, ev) { if (ev) ev.preventDefault(); open({ name: 'scheds', prev: U.view }); },
@@ -981,6 +1006,11 @@ const A = {
   mailReport(el) { const r = reportText(el.dataset.m), to = S.settings.reportEmail || 'furknyucl23@gmail.com'; location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.body); },
   async shareReport(el) { const r = reportText(el.dataset.m); try { if (navigator.share) await navigator.share({ title: r.subject, text: r.body }); else { await navigator.clipboard.writeText(r.body); toast('Report copied'); } } catch (e) {} },
   reportEmail() { const v = prompt('Send reports to which email?', S.settings.reportEmail || 'furknyucl23@gmail.com'); if (v && v.includes('@')) { S.settings.reportEmail = v.trim(); save(); render(); } },
+  pickFilterCard(el) { U[el.dataset.key] = el.dataset.id; render(); },
+  placesMode(el) { U.placesMode = el.dataset.v; render(); },
+  accMPrev() { const [y, m] = (U.accMonth || ym(new Date())).split('-').map(Number); U.accMonth = ym(new Date(y, m - 2, 1)); render(); },
+  accMNext() { const [y, m] = (U.accMonth || ym(new Date())).split('-').map(Number); U.accMonth = ym(new Date(y, m, 1)); render(); },
+  accMNow() { U.accMonth = ym(new Date()); render(); },
   trendCat(el) { U.trendCat = el.dataset.c; render(); },
   trendMonth(el) { U.month = el.dataset.m; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   mPrev() { const [y, m] = U.month.split('-').map(Number); U.month = ym(new Date(y, m - 2, 1)); render(); },
