@@ -125,7 +125,74 @@ function save() {
     try { const db = await idb(); db.transaction(ST, 'readwrite').objectStore(ST).put(S, 'state'); }
     catch (e) { try { localStorage.setItem('money-state', JSON.stringify(S)); } catch (_) {} }
   }, 150);
+  queueNotifSync();
 }
+
+/* ---------------- phone notifications (via your own Cloudflare sender) ---------------- */
+function NS() { S.settings.notif = S.settings.notif || { url: '', on: false, token: '', days: [3, 0], hour: 9 }; return S.settings.notif; }
+function notifUrl() { return (NS().url || '').trim().replace(/\/+$/, ''); }
+let notifT = null, notifSig = '';
+function queueNotifSync() { if (!S || !S.settings || !S.settings.notif || !S.settings.notif.on) return; clearTimeout(notifT); notifT = setTimeout(() => syncNotif(false), 2500); }
+function whenTxt(off) { return off === 0 ? 'due today' : off === 1 ? 'due tomorrow' : 'due in ' + off + ' days'; }
+function buildReminders() {
+  const n = NS(), out = [], now = Date.now();
+  for (const u of upcoming(62)) {
+    let id, name, body;
+    if (u.type === 'stmt') {
+      const L = u.st.left, parts = [];
+      if (L.TRY) parts.push(fmt(L.TRY)); if (L.USD) parts.push(fmt(L.USD, 'USD')); if (L.EUR) parts.push(fmt(L.EUR, 'EUR'));
+      id = 'st-' + u.a.id + '-' + ymd(u.date); name = u.a.name + ' statement';
+      body = (parts.join(' + ') || fmt(0)) + (u.est ? ' so far (statement not closed yet)' : ' left to pay');
+    } else {
+      const s = u.o.s; id = 'sc-' + u.o.key; name = schedLabel(s, u.o.idx);
+      body = fmt(u.amount, u.cur) + ' · ' + acc(s.acc).name;
+    }
+    for (const off of n.days) {
+      const d = new Date(u.date.getFullYear(), u.date.getMonth(), u.date.getDate() - off, n.hour, 0, 0);
+      if (d.getTime() < now - 3600e3) continue;
+      out.push({ id: id + '-' + off, at: d.toISOString(), off, name, short: body.split(' · ')[0].replace(' left to pay', ''), title: name + ' ' + whenTxt(off), body });
+    }
+  }
+  /* several reminders at the same moment become one notification */
+  const groups = {};
+  for (const r of out) (groups[r.at + '|' + r.off] = groups[r.at + '|' + r.off] || []).push(r);
+  return Object.values(groups).map(g => g.length === 1 ? { id: g[0].id, at: g[0].at, title: g[0].title, body: g[0].body } : {
+    id: 'grp-' + g.map(r => r.id).sort().join('+').slice(0, 60), at: g[0].at,
+    title: g.length + ' payments ' + whenTxt(g[0].off),
+    body: g.map(r => r.name + ' ' + r.short).join(' · ')
+  });
+}
+async function notifPost(path, body) {
+  const r = await fetch(notifUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: NS().token }, body || {})) });
+  const d = await r.json().catch(() => ({})); if (!r.ok || d.ok === false) throw new Error(d.error || ('Error ' + r.status)); return d;
+}
+async function syncNotif(force) {
+  const n = NS(); if (!n.on || !notifUrl()) return;
+  const items = buildReminders(), sig = JSON.stringify(items);
+  if (!force && sig === notifSig) return;
+  try { const d = await notifPost('/sync', { items }); notifSig = sig; n.lastSync = Date.now(); n.count = d.count; n.err = ''; }
+  catch (e) { n.err = String(e.message || e); }
+}
+function b64uToBytes(str) { str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '='; const s = atob(str), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
+async function notifTurnOn() {
+  const n = NS(); const inp = document.getElementById('n_url'); if (inp) n.url = inp.value.trim();
+  if (!notifUrl().startsWith('https://')) { toast('Paste your sender address first (starts with https://)'); return; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) { toast('Open Budgie from the home screen icon to turn on notifications'); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Notifications are not allowed. iPhone Settings → Notifications → Budgie'); return; }
+  try {
+    const info = await fetch(notifUrl() + '/vapid').then(r => r.json());
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) { const cur = sub.options && sub.options.applicationServerKey; if (cur && btoaKey(cur) !== info.key) { await sub.unsubscribe(); sub = null; } }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(info.key) });
+    if (!n.token) n.token = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
+    await notifPost('/register', { sub: sub.toJSON() });
+    n.on = true; notifSig = ''; await syncNotif(true); save(); render();
+    toast('Notifications are on ✓');
+  } catch (e) { n.err = String(e.message || e); save(); render(); toast('Could not turn on: ' + n.err); }
+}
+function btoaKey(buf) { const b = new Uint8Array(buf); let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 
 /* ---------------- lookups ---------------- */
 
@@ -484,13 +551,16 @@ function vMonth() {
 
 function vBaby() {
   const B = S.baby; document.body.style.backgroundColor = tintC('#F7EEF3');
-  const tot = B.items.reduce((s, i) => s + (+i.price || 0), 0), bought = B.items.filter(i => i.state === 'bought').reduce((s, i) => s + (+i.price || 0), 0), gifted = B.items.filter(i => i.state === 'gift').reduce((s, i) => s + (+i.price || 0), 0);
+  const sumC = list => { const o = { TRY: 0, USD: 0, EUR: 0 }; for (const i of list) o[i.cur || 'TRY'] += (+i.price || 0); return o; };
+  const fmtC = o => { const p = []; if (o.TRY || (!o.USD && !o.EUR)) p.push(fmt(o.TRY)); if (o.EUR) p.push(fmt(o.EUR, 'EUR')); if (o.USD) p.push(fmt(o.USD, 'USD')); return p.join('<br>'); };
+  const tot = sumC(B.items), bought = sumC(B.items.filter(i => i.state === 'bought')), gifted = sumC(B.items.filter(i => i.state === 'gift'));
+  const toBuy = sumC(B.items.filter(i => i.state === 'todo'));
   const [dy, dm] = B.due.split('-').map(Number); const now = new Date(); const mleft = (dy - now.getFullYear()) * 12 + (dm - 1 - now.getMonth());
   const itemRow = i => {
     const st = i.state;
     const box = st === 'bought' ? `<span class="check b" style="color:#fff">${ico('check', 15, 3)}</span>` : st === 'gift' ? `<span class="check g" style="color:#fff">${ico('gift', 15, 2.2)}</span>` : '<span class="check"></span>';
     const tag = st === 'bought' ? '<span class="pill" style="align-self:flex-start;background:#DDF2E2;color:#1E6B30">Bought</span>' : st === 'gift' ? `<span class="pill" style="align-self:flex-start;background:#FBE0EA;color:#8E1C47">Gift${i.from ? ' · ' + esc(i.from) : ''}</span>` : `<span style="font-size:11px;color:var(--sub);font-weight:600">${i.by ? 'Buy by ' + MONTHS[+i.by.split('-')[1] - 1] : 'No date'}</span>`;
-    return `<button class="li" data-a="babyItem" data-id="${i.id}">${box}<div class="main" style="display:flex;flex-direction:column;gap:3px"><span class="t" style="${st === 'bought' ? 'color:var(--sub);text-decoration:line-through' : ''}">${esc(i.name)}</span>${tag}</div><span class="amt">${i.price ? fmt(i.price) : ''}</span></button>`;
+    return `<button class="li" data-a="babyItem" data-id="${i.id}">${box}<div class="main" style="display:flex;flex-direction:column;gap:3px"><span class="t" style="${st === 'bought' ? 'color:var(--sub);text-decoration:line-through' : ''}">${esc(i.name)}</span>${tag}</div><span class="amt">${i.price ? fmt(i.price, i.cur || 'TRY') : ''}</span></button>`;
   };
   let groups = '';
   if (B.view === 'area') {
@@ -498,7 +568,7 @@ function vBaby() {
   } else {
     const done = B.items.filter(i => i.state !== 'todo'), todo = B.items.filter(i => i.state === 'todo');
     const ms = [...new Set(todo.map(i => i.by || 'none'))].sort();
-    groups = ms.map(m => { const it = todo.filter(i => (i.by || 'none') === m); const sum = it.reduce((s, i) => s + (+i.price || 0), 0); return `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${badge('cal', '#2B6CE5', 30)}<span style="font-size:15px;font-weight:800;flex:1">${m === 'none' ? 'No date' : ymLabel(m)}</span><span class="muted" style="font-size:12px">${fmt(sum)}</span></div>${it.map(itemRow).join('')}</div>`; }).join('')
+    groups = ms.map(m => { const it = todo.filter(i => (i.by || 'none') === m); const sum = sumC(it); return `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${badge('cal', '#2B6CE5', 30)}<span style="font-size:15px;font-weight:800;flex:1">${m === 'none' ? 'No date' : ymLabel(m)}</span><span class="muted" style="font-size:12px;text-align:right">${fmtC(sum).replace(/<br>/g, ' + ')}</span></div>${it.map(itemRow).join('')}</div>`; }).join('')
       + (done.length ? `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${badge('check', '#2F9E44', 30)}<span style="font-size:15px;font-weight:800;flex:1">Done</span><span class="muted" style="font-size:12px">${done.length} items</span></div>${done.map(itemRow).join('')}</div>` : '');
   }
   return `<div class="page">
@@ -506,7 +576,7 @@ function vBaby() {
   <div class="grid2">
     <div class="box" style="background:#D6336C;color:#fff;display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;color:#FFE0EC;font-weight:600">Baby fund</span><span style="font-size:24px;font-weight:800">${fmt(B.fund)}</span><button data-a="babyFund" style="align-self:flex-start;font-size:12px;font-weight:700;border-radius:9px;background:#fff;color:#D6336C;min-height:32px;padding:0 10px">+ Add to fund</button></div>
     <div class="box" style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:12.5px;white-space:nowrap">
-      <div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">List total</span><span style="font-weight:800">${fmt(tot)}</span></div><div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Bought</span><span style="font-weight:800;color:#2F9E44">${fmt(bought)}</span></div><div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Gifted</span><span style="font-weight:800;color:#D6336C">${fmt(gifted)}</span></div><div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">To buy</span><span style="font-weight:800">${fmt(tot - bought - gifted)}</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">List total</span><span style="font-weight:800;text-align:right">${fmtC(tot)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Bought</span><span style="font-weight:800;text-align:right;color:#2F9E44">${fmtC(bought)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Gifted</span><span style="font-weight:800;text-align:right;color:#D6336C">${fmtC(gifted)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">To buy</span><span style="font-weight:800;text-align:right">${fmtC(toBuy)}</span></div>
     </div>
   </div>
   <div class="seg"><button class="${B.view === 'area' ? 'on' : ''}" data-a="babyView" data-v="area">By area</button><button class="${B.view === 'month' ? 'on' : ''}" data-a="babyView" data-v="month">By month</button></div>
@@ -540,7 +610,7 @@ function vMore() {
     <button class="li" data-a="faceid">${badge('lock', '#15161C', 34)}<div class="main"><div class="t">Face ID lock</div><div class="s">${S.settings.lockId ? 'On · locks after 1 minute away' : 'Off'}</div></div>${ico('chev', 18)}</button>
     <button class="li" data-a="backup">${badge('download', '#1C7ED6', 34)}<div class="main"><div class="t">Back up now</div><div class="s">${S.settings.lastBackup ? 'Last: ' + dShort(new Date(S.settings.lastBackup)) : 'Never'} · save the file to iCloud Drive</div></div>${ico('chev', 18)}</button>
     <button class="li" data-a="restore">${badge('upload', '#495057', 34)}<div class="main"><div class="t">Restore from backup</div><div class="s">Replaces all data on this phone</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="notif">${badge('bell', '#F76707', 34)}<div class="main"><div class="t">Notifications</div><div class="s">Phone alerts for due dates & limits — next update</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="notif">${badge('bell', '#F76707', 34)}<div class="main"><div class="t">Notifications</div><div class="s">${S.settings.notif && S.settings.notif.on ? 'On · ' + S.settings.notif.days.map(d => d === 0 ? 'on the day' : d + ' day' + (d > 1 ? 's' : '') + ' before').join(', ') + ' · ' + pad(S.settings.notif.hour) + ':00' : 'Off · due dates on your lock screen'}</div></div>${ico('chev', 18)}</button>
   </div>
   <div class="muted" style="text-align:center;font-size:12px;padding:8px 0 4px">Budgie · v1.1 · no AI · your data stays on this phone</div>
   </div>`;
@@ -655,6 +725,30 @@ function newDraft(o = {}) {
   const firstAcc = o.acc || (U.view && U.view.name === 'account' ? U.view.id : (S.lastAcc && !acc(S.lastAcc).archived ? S.lastAcc : 'vakif'));
   return Object.assign({ kind: 'expense', amount: '', cur: 'TRY', acc: firstAcc, cat: 'food', date: nowStr(), note: '', inst: 1, trip: S.activeTrip || '', from: 'bonus', to: 'vakif', amountTo: '', curTo: '' }, o);
 }
+
+/* baby product suggestions (offline list in babycat.js + your own items) */
+const normS = x => String(x || '').toLocaleLowerCase('tr').replace(/[ıi̇]/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c').replace(/[^a-z0-9³²+ ]/g, ' ').replace(/\s+/g, ' ').trim();
+function babySuggest(q) {
+  const nq = normS(q); if (nq.length < 2) return [];
+  const toks = nq.split(' '), seen = new Set(), res = [];
+  const own = (S.baby.items || []).map(i => [i.name, i.area, '', true]);
+  for (const [name, area, extra, mine] of own.concat(window.BABY_CAT || [])) {
+    const nn = normS(name), hay = nn + ' ' + normS(extra), squash = hay.replace(/ /g, '');
+    if (!toks.every(t => hay.includes(t) || squash.includes(t))) continue;
+    if (seen.has(nn)) continue; seen.add(nn);
+    const score = (nn.startsWith(nq) ? 0 : nn.includes(nq) || nn.replace(/ /g, '').includes(nq.replace(/ /g, '')) ? 1 : 2) + (mine ? -0.5 : 0);
+    res.push({ name, area, score });
+  }
+  return res.sort((a, b) => a.score - b.score || a.name.length - b.name.length).slice(0, 7);
+}
+function showBabySugg(q) {
+  const box = document.getElementById('bi_sugg'); if (!box) return;
+  const list = babySuggest(q);
+  if (!list.length || (list.length === 1 && normS(list[0].name) === normS(q))) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const areaName = id => (BABY_AREAS.find(a => a[0] === id) || [, ''])[1];
+  box.innerHTML = list.map(r => `<button class="li" data-a="pickBabySugg" data-name="${esc(r.name)}" data-area="${r.area}" style="padding:9px 14px"><div class="main"><div class="t" style="font-size:14px">${esc(r.name)}</div><div class="s">${esc(areaName(r.area))}</div></div></button>`).join('');
+  box.style.display = '';
+}
 function sGeneric(title, body, tint) { return sheetWrap(`<div class="sheethead"><button data-a="close">Cancel</button><h2>${esc(title)}</h2><span style="min-width:50px"></span></div>${body}`, tint); }
 
 function sAcc(id) {
@@ -738,7 +832,7 @@ const A = {
       S.lastAcc = d.acc;
     }
     if (d.editing) { const i = S.tx.findIndex(x => x.id === d.editing); t.id = d.editing; const old = S.tx[i]; if (old && old.refund) t.refund = true; S.tx[i] = t; }
-    else { t.id = uid(); S.tx.push(t); if (d.linkBaby) { const it = S.baby.items.find(x => x.id === d.linkBaby); if (it) { it.state = 'bought'; it.txId = t.id; it.price = amount; } } if (d.payKey) S.paid[d.payKey] = t.id; }
+    else { t.id = uid(); S.tx.push(t); if (d.linkBaby) { const it = S.baby.items.find(x => x.id === d.linkBaby); if (it) { it.state = 'bought'; it.txId = t.id; it.price = amount; it.cur = t.cur || 'TRY'; } } if (d.payKey) S.paid[d.payKey] = t.id; }
     save(); U.sheet = null; U.draft = null; toast(d.editing ? 'Saved' : 'Added ✓');
   },
   editTx(el) {
@@ -858,6 +952,12 @@ const A = {
   disableLock() { S.settings.lockId = null; save(); U.sheet = null; toast('Face ID lock is off'); },
   unlock() { unlock(); },
   notif() { U.sheet = { type: 'notif' }; render(); },
+  notifOn() { notifTurnOn(); },
+  pickBabySugg(el) { const n = document.getElementById('bi_name'), a = document.getElementById('bi_area'); if (n) n.value = el.dataset.name; if (a) a.value = el.dataset.area; const b = document.getElementById('bi_sugg'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } const p = document.getElementById('bi_price'); if (p) p.focus(); },
+  notifDay(el) { const n = NS(), v = +el.dataset.v; n.days = n.days.includes(v) ? n.days.filter(x => x !== v) : n.days.concat(v).sort((a, b) => b - a); if (!n.days.length) n.days = [0]; const u = document.getElementById('n_url'); if (u) n.url = u.value.trim(); notifSig = ''; save(); render(); },
+  async notifTest() { try { const d = await notifPost('/test'); toast(d.sent ? 'Test sent: check your lock screen' : 'Sender reached, but the phone did not accept it'); } catch (e) { toast('Could not reach your sender: ' + (e.message || e)); } },
+  async notifSync() { notifSig = ''; await syncNotif(true); save(); render(); toast(NS().err ? 'Could not update: ' + NS().err : 'Reminders updated ✓'); },
+  async notifOff() { const n = NS(); try { await notifPost('/off'); } catch (e) {} try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {} n.on = false; save(); U.sheet = null; render(); toast('Notifications are off'); },
   babyView(el) { S.baby.view = el.dataset.v; save(); render(); },
   babyFund() { U.sheet = { type: 'fund' }; render(); },
   saveFund(el) { const v = num(document.getElementById('fund_v').value); if (el.dataset.mode === 'set') S.baby.fund = v; else S.baby.fund += v; save(); U.sheet = null; toast('Baby fund updated'); },
@@ -865,15 +965,15 @@ const A = {
   saveBaby(el) {
     const id = el.dataset.id, g = k => document.getElementById(k).value; const name = g('bi_name').trim(); if (!name) { toast('Enter a name'); return; }
     const it = id ? S.baby.items.find(x => x.id === id) : { id: 'b' + uid(), state: 'todo' };
-    Object.assign(it, { name, area: g('bi_area'), price: num(g('bi_price')), by: g('bi_by') });
+    Object.assign(it, { name, area: g('bi_area'), price: num(g('bi_price')), cur: g('bi_cur') || 'TRY', by: g('bi_by') });
     if (!id) S.baby.items.push(it); save(); U.sheet = null; toast('Saved');
   },
-  babyBought(el) { const it = S.baby.items.find(x => x.id === el.dataset.id); U.draft = newDraft({ kind: 'expense', cat: 'baby', amount: it.price ? String(it.price).replace('.', ',') : '', note: it.name, linkBaby: it.id }); U.sheet = 'add'; render(); },
+  babyBought(el) { const it = S.baby.items.find(x => x.id === el.dataset.id); U.draft = newDraft({ kind: 'expense', cat: 'baby', amount: it.price ? String(it.price).replace('.', ',') : '', cur: it.cur || 'TRY', note: it.name, linkBaby: it.id }); U.sheet = 'add'; render(); },
   babyNoCost(el) { const it = S.baby.items.find(x => x.id === el.dataset.id); it.state = 'bought'; delete it.txId; save(); U.sheet = null; render(); },
   babyGift(el) { const it = S.baby.items.find(x => x.id === el.dataset.id); const from = prompt('Gift from whom? (optional)', it.from || ''); if (from === null) return; it.state = 'gift'; it.from = from.trim(); save(); U.sheet = null; render(); },
   babyTodo(el) { const it = S.baby.items.find(x => x.id === el.dataset.id); it.state = 'todo'; delete it.txId; delete it.from; save(); U.sheet = null; render(); },
   babyLink(el) { U.sheet = { type: 'babylink', id: el.dataset.id }; render(); },
-  doLink(el) { const it = S.baby.items.find(x => x.id === el.dataset.item); const t = S.tx.find(x => x.id === el.dataset.id); it.state = 'bought'; it.txId = t.id; it.price = t.amount; save(); U.sheet = null; toast('Linked ✓ (not counted twice)'); },
+  doLink(el) { const it = S.baby.items.find(x => x.id === el.dataset.item); const t = S.tx.find(x => x.id === el.dataset.id); it.state = 'bought'; it.txId = t.id; it.price = t.amount; it.cur = t.cur || 'TRY'; save(); U.sheet = null; toast('Linked ✓ (not counted twice)'); },
   delBaby(el) { if (!confirm('Delete this item? (A linked expense stays in your history.)')) return; S.baby.items = S.baby.items.filter(x => x.id !== el.dataset.id); save(); U.sheet = null; render(); },
   babyAfter(el) { U.sheet = { type: 'after', id: el.dataset.id }; render(); },
   babyAfterAdd() { const n = prompt('Name of the monthly baby cost (e.g. Baby clothes)'); if (!n) return; S.baby.after.push({ id: 'a' + uid(), name: n.trim(), amount: 0, on: false }); save(); render(); },
@@ -924,14 +1024,32 @@ function sOther() {
   if (sh.type === 'balances') return sGeneric('Check balances', `<div class="muted">Your Spendee history is imported and both credit cards already match your bank. Enter today's balance for the others, so the app starts exactly right. Leave a field empty to keep the app's number.</div>${activeAccs().filter(a => a.type !== 'credit').map(a => { const b = balances(a.id), c0 = a.type === 'fx' ? a.cur : 'TRY'; return `<label class="field">${esc(a.name)} (${c0}) · app: ${fmt(b[c0] || 0, c0)}<input inputmode="decimal" id="cb_${a.id}" placeholder="${fmt(b[c0] || 0, c0)}"></label>`; }).join('')}<button class="btn" data-a="saveBalances">Save balances</button><button class="btn ghost" data-a="skipBalances">Later</button>`);
   if (sh.type === 'rates') { const r = S.settings.rates; return sGeneric('Exchange rates', `<div class="muted">Used only to estimate “Available” on your cards when you have USD/EUR debt. Your expenses always stay in their own currency, never converted.</div><button class="btn ghost" data-a="fetchRates">${ico('coin', 18)} Get today's rates (internet)</button><div class="grid2"><label class="field">1 USD in ₺<input inputmode="decimal" id="r_usd" value="${r.USD || ''}"></label><label class="field">1 EUR in ₺<input inputmode="decimal" id="r_eur" value="${r.EUR || ''}"></label></div><div class="muted">${r.at ? 'Last updated ' + dShort(new Date(r.at)) + (r.manual ? ' (by hand)' : ' (online)') : 'Not set yet'}</div><button class="btn" data-a="saveRates">Save rates</button>`); }
   if (sh.type === 'faceid') return sGeneric('Face ID lock', `<div class="muted">When on, the app asks for Face ID when you open it, and again after 1 minute in the background. Works when the app is opened from your home screen.</div>${S.settings.lockId ? '<button class="btn danger" data-a="disableLock">Turn off</button>' : '<button class="btn" data-a="enableLock">Turn on Face ID lock</button>'}`);
-  if (sh.type === 'notif') return sGeneric('Notifications', `<div class="muted">For now the app shows due payments on Home and limit warnings in Month. Real phone notifications (even when the app is closed) need the small free push service. That's the next update, and we'll set it up together.</div><button class="btn" data-a="close">OK</button>`);
+  if (sh.type === 'notif') {
+    const n = NS(), dayOpts = [7, 3, 1, 0];
+    const daysHtml = `<span class="lbl">Remind me</span><div style="display:flex;gap:8px;flex-wrap:wrap">${dayOpts.map(d => `<button class="chip ${n.days.includes(d) ? 'on' : ''}" data-a="notifDay" data-v="${d}">${d === 0 ? 'On the day' : d + ' day' + (d > 1 ? 's' : '') + ' before'}</button>`).join('')}</div>
+      <label class="field">Time<select data-a-change="notifHour" id="n_hour">${Array.from({ length: 15 }, (_, i) => i + 7).map(h => `<option value="${h}" ${n.hour === h ? 'selected' : ''}>${pad(h)}:00</option>`).join('')}</select></label>`;
+    if (!n.on) return sGeneric('Notifications', `<div class="muted">Budgie sends you a notification before card statements and scheduled payments are due, even when the app is closed. Only due dates, names and amounts go to your own free Cloudflare sender. Your spending history stays on this phone.</div>
+      <label class="field">Your sender address<input id="n_url" value="${esc(n.url || '')}" placeholder="https://budgie-push.….workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      ${daysHtml}
+      <button class="btn" data-a="notifOn">${ico('bell', 18)} Turn on notifications</button>
+      ${n.err ? `<div class="insight" style="background:#FFE3E3;color:#8A1C1C">${esc(n.err)}</div>` : ''}
+      <div class="muted" style="font-size:12px">Works only when Budgie is opened from the home screen icon (iOS 16.4 or newer).</div>`);
+    return sGeneric('Notifications', `<div class="insight" style="background:#DDF2E2;color:#1E6B30">${ico('check', 18)} On · ${n.count != null ? n.count + ' reminders scheduled' : 'connected'}${n.lastSync ? ' · updated ' + new Date(n.lastSync).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+      ${daysHtml}
+      <button class="btn" data-a="notifTest">Send a test notification</button>
+      <button class="btn ghost" data-a="notifSync">Update reminders now</button>
+      ${n.err ? `<div class="insight" style="background:#FFE3E3;color:#8A1C1C">${esc(n.err)}</div>` : ''}
+      <span class="lbl">Next reminders</span><div class="list">${buildReminders().sort((x, y) => x.at.localeCompare(y.at)).slice(0, 6).map(r => `<div class="li"><div class="main"><div class="t">${esc(r.title)}</div><div class="s">${new Date(r.at).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(r.body)}</div></div></div>`).join('') || '<div class="empty">Nothing due in the next 2 months</div>'}</div>
+      <button class="btn danger" data-a="notifOff">Turn off</button>`);
+  }
   if (sh.type === 'fund') return sGeneric('Baby fund', `<div class="muted">Now: <b>${fmt(S.baby.fund)}</b>. Just a number you keep; the money stays in your accounts.</div><label class="field">Amount<input inputmode="decimal" id="fund_v"></label><div class="grid2"><button class="btn" data-a="saveFund" data-mode="add">Add to fund</button><button class="btn ghost" data-a="saveFund" data-mode="set">Set total</button></div><label class="field">Due month<input type="month" id="due_v" value="${S.baby.due}"></label><button class="btn ghost" data-a="setDue">Save due month</button>`, '#F7EEF3');
   if (sh.type === 'baby') {
     const it = sh.id ? S.baby.items.find(x => x.id === sh.id) : { id: '', name: '', area: 'room', price: '', by: '', state: 'todo' };
     const linked = it.txId ? S.tx.find(t => t.id === it.txId) : null;
     return sGeneric(sh.id ? 'Baby item' : 'New baby item', `
-    <label class="field">Item<input id="bi_name" value="${esc(it.name)}" placeholder="e.g. baby monitor, bebek bezi"></label>
-    <div class="grid2"><label class="field">Price (₺)<input inputmode="decimal" id="bi_price" value="${it.price || ''}"></label><label class="field">Buy by<input type="month" id="bi_by" value="${it.by || ''}"></label></div>
+    <label class="field">Item<input id="bi_name" value="${esc(it.name)}" placeholder="Type a brand or product, e.g. Baby Brezza" autocomplete="off"></label><div id="bi_sugg" class="list" style="display:none;margin-top:-6px"></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px"><label class="field">Price<input inputmode="decimal" id="bi_price" value="${it.price ? String(it.price).replace('.', ',') : ''}" placeholder="0"></label><label class="field">Currency<select id="bi_cur">${[['TRY', '₺ TL'], ['EUR', '€ EUR'], ['USD', '$ USD']].map(([c, l]) => `<option value="${c}" ${(it.cur || 'TRY') === c ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <label class="field">Buy by<input type="month" id="bi_by" value="${it.by || ''}" style="min-width:0;max-width:100%"></label>
     <label class="field">Area<select id="bi_area">${BABY_AREAS.map(([id, n]) => `<option value="${id}" ${it.area === id ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <button class="btn" data-a="saveBaby" data-id="${it.id}">Save item</button>
     ${sh.id ? `${linked ? `<div class="muted">Linked expense:</div><div class="list">${txRow(linked)}</div>` : ''}
@@ -973,10 +1091,13 @@ app.addEventListener('click', ev => {
   fn(el, ev);
 });
 app.addEventListener('change', ev => {
+  if (ev.target.id === 'n_hour') { NS().hour = +ev.target.value; notifSig = ''; save(); render(); return; }
   if (ev.target.id === 'startFile') readJsonFile(ev.target.files[0], d => { S = d; U.welcome = false; save(); toast('Your data is loaded ✓'); });
 });
 app.addEventListener('input', ev => {
-  const el = ev.target, k = el.dataset && el.dataset.k; if (!k) return;
+  const el = ev.target, k = el.dataset && el.dataset.k;
+  if (el.id === 'bi_name') { showBabySugg(el.value); return; }
+  if (!k) return;
   if (k === 'q') { U.q = el.value; const pos = el.selectionStart; render(); const n = app.querySelector('[data-k=q]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; }
   if (!U.draft) return;
   if (k === 'note') { U.draft.note = el.value; const sg = document.getElementById('sugg'); if (sg) sg.innerHTML = suggHtml(el.value); return; }
@@ -1019,8 +1140,9 @@ document.addEventListener('visibilitychange', () => {
   const r = S.settings.rates; if (!r.manual && (!r.at || Date.now() - r.at > 12 * 3600e3)) A.fetchRates(null, null, true).catch(() => {});
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
   render();
+  queueNotifSync();
 })();
-window.__money = { get S() { return S; }, U, statement, balAt, balances, cardInfo, upcoming, monthStats };
+window.__money = { get S() { return S; }, U, buildReminders, statement, balAt, balances, cardInfo, upcoming, monthStats };
 })();
 
 function fitAmt(el){ if(!el) return; const c=fitAmt.c||(fitAmt.c=document.createElement('canvas').getContext('2d')); const cs=getComputedStyle(el); c.font=cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily; const w=c.measureText(el.value||el.placeholder||'0').width; const ls=parseFloat(cs.letterSpacing)||0; el.style.width=Math.ceil(w+ls*(el.value||'0').length+4)+'px'; }
