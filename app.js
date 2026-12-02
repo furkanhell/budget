@@ -11,7 +11,7 @@ const nf2 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 0, maximumFr
 const nfx = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function fmt(n, cur = 'TRY', o = {}) {
   const v = Math.abs(+n || 0);
-  const s = o.exact ? nfx.format(v) : (v >= 1000 ? nf0.format(Math.round(v)) : nf2.format(v));
+  const s = nfx.format(v);
   return (n < 0 && !o.abs ? '−' : '') + SYM[cur] + ' ' + s;
 }
 const pad = n => String(n).padStart(2, '0');
@@ -498,11 +498,8 @@ function vBaby() {
   <div class="top" style="align-items:center"><div><div class="kicker">Due ${ymLabel(B.due)} · ${mleft > 0 ? mleft + ' months to go' : 'any day now'}</div><h1>Baby</h1></div><button class="btn sm" style="background:#D6336C" data-a="babyItem" data-id="">+ Item</button></div>
   <div class="grid2">
     <div class="box" style="background:#D6336C;color:#fff;display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;color:#FFE0EC;font-weight:600">Baby fund</span><span style="font-size:24px;font-weight:800">${fmt(B.fund)}</span><button data-a="babyFund" style="align-self:flex-start;font-size:12px;font-weight:700;border-radius:9px;background:#fff;color:#D6336C;min-height:32px;padding:0 10px">+ Add to fund</button></div>
-    <div class="box" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 8px;font-size:14px;white-space:nowrap">
-      <div><div class="muted" style="font-size:11px;font-weight:600">List total</div><div style="font-weight:800">${fmt(tot)}</div></div>
-      <div><div class="muted" style="font-size:11px;font-weight:600">Bought</div><div style="font-weight:800;color:#1E6B30">${fmt(bought)}</div></div>
-      <div><div class="muted" style="font-size:11px;font-weight:600">Gifted</div><div style="font-weight:800;color:#A61E4D">${fmt(gifted)}</div></div>
-      <div><div class="muted" style="font-size:11px;font-weight:600">To buy</div><div style="font-weight:800">${fmt(tot - bought - gifted)}</div></div>
+    <div class="box" style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:12.5px;white-space:nowrap">
+      <div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">List total</span><span style="font-weight:800">${fmt(tot)}</span></div><div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Bought</span><span style="font-weight:800;color:#2F9E44">${fmt(bought)}</span></div><div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Gifted</span><span style="font-weight:800;color:#D6336C">${fmt(gifted)}</span></div><div style="display:flex;justify-content:space-between;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">To buy</span><span style="font-weight:800">${fmt(tot - bought - gifted)}</span></div>
     </div>
   </div>
   <div class="seg"><button class="${B.view === 'area' ? 'on' : ''}" data-a="babyView" data-v="area">By area</button><button class="${B.view === 'month' ? 'on' : ''}" data-a="babyView" data-v="month">By month</button></div>

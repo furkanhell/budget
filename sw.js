@@ -1,5 +1,5 @@
 // Offline cache: the app works without internet after the first open.
-const C = 'budgie-v6';
+const C = 'budgie-v7';
 const FILES = ['./', 'index.html', 'app.js', 'dict.js', 'manifest.webmanifest',
   'assets/cards/vakif.jpg', 'assets/cards/ms.jpg', 'assets/cards/bonus.jpg', 'assets/cards/enpara.jpg', 'assets/cards/tkpay.jpg',
   'assets/icons/budgie-180.png', 'assets/icons/budgie-192.png', 'assets/icons/budgie-512.png'];
