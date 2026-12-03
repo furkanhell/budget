@@ -255,6 +255,17 @@ function tintC(c) { /* card tints: pale in light mode, a deep version of the sam
   const [r1, g1, b1] = hu < 60 ? [C, X, 0] : hu < 120 ? [X, C, 0] : hu < 180 ? [0, C, X] : hu < 240 ? [0, X, C] : hu < 300 ? [X, 0, C] : [C, 0, X];
   return '#' + [r1, g1, b1].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
 }
+function glowCss(c) { /* soft glow in the card colour over the normal background */
+  if (!c) return '';
+  const h = c.replace('#', ''); if (h.length !== 6) return '';
+  let [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let hu = 0;
+  if (d) hu = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  hu = Math.round((hu * 60 + 360) % 360); const grey = d < 0.04;
+  const dk = isDark(), col = `hsla(${hu}, ${grey ? 8 : 70}%, ${dk ? 50 : 72}%, ${dk ? 0.42 : 0.75})`;
+  return `background-color:var(--bg);background-image:radial-gradient(140% 60% at 50% 0%, ${col}, transparent 72%);background-repeat:no-repeat`;
+}
+function setBodyGlow(c) { document.body.style.cssText = glowCss(c); }
 if (DARKQ.addEventListener) DARKQ.addEventListener('change', () => { applyTheme(); render(); });
 const acc = id => S.accounts.find(a => a.id === id) || { id, name: id, type: 'debit', color: '#868E96', tint: '#F6F5FB' };
 const cat = id => S.cats.find(c => c.id === id) || { id, name: 'Other', icon: 'dots', color: '#868E96' };
@@ -507,7 +518,7 @@ function upRow(u) {
 }
 
 function vAccount(id) {
-  const a = acc(id); document.body.style.backgroundColor = tintC(a.tint) || '';
+  const a = acc(id); setBodyGlow(a.tint);
   const tx = S.tx.filter(t => t.acc === id || t.from === id || t.to === id).slice().sort((x, y) => y.date.localeCompare(x.date));
   let body = '';
   if (a.type === 'credit') {
@@ -572,7 +583,7 @@ function catStack(by) {
 
 function vMonth() {
   const m = U.month, cur = U.mcur, mc = U.mcard || '', st = monthStats(m, cur, mc);
-  if (mc) { document.body.style.backgroundColor = tintC(acc(mc).tint) || ''; document.body.dataset.v = 'sub'; } /* card colour like Quick add */
+  if (mc) { setBodyGlow(acc(mc).tint); document.body.dataset.v = 'sub'; } /* card colour like Quick add */
   const left = st.earned - st.spent - st.invested;
   const base = Math.max(st.earned, st.spent + st.invested, 1);
   const accRows = S.accounts.filter(a => (st.byAcc[a.id] || 0) > 0).sort((x, y) => (st.byAcc[y.id] || 0) - (st.byAcc[x.id] || 0));
@@ -596,10 +607,80 @@ function vMonth() {
   ${accRows.length && !mc ? `<span class="lbl">Spending by card</span><div class="scroller" style="gap:12px">${accRows.map(a => `<button data-a="openAcc" data-id="${a.id}" style="flex:0 0 128px;display:flex;flex-direction:column;gap:6px;text-align:left">${cardFace(a, '128px', '80px', 'border-radius:10px')}<span style="font-size:15px;font-weight:800">${fmt(st.byAcc[a.id], cur)}</span><span style="font-size:11px;color:var(--sub);margin-top:-4px">${esc(a.name)} · ${Math.round(st.byAcc[a.id] / totAcc * 100)}%</span><span class="bar" style="height:5px;display:block"><span style="display:block;height:5px;border-radius:99px;width:${st.byAcc[a.id] / totAcc * 100}%;background:var(--accent)"></span></span></button>`).join('')}</div>` : ''}
   <div class="row-between"><span class="lbl">Categories${cur === 'TRY' && !mc ? ' & limits' : ''}</span><span class="muted" style="font-size:12px">${cur === 'TRY' && !mc ? 'alerts at 80% · 100%' : ''}</span></div>
   <div class="list">${limRows || '<div class="empty">No spending this month</div>'}</div>
-  <div class="grid2"><button class="btn" data-a="mailReport" data-m="${m}">${ico('mail', 18)} Email report</button><button class="btn ghost" data-a="shareReport" data-m="${m}">Share report</button></div>
+  <div class="grid2"><button class="btn" data-a="openReport" data-m="${m}">${ico('mail', 18)} Monthly report</button><button class="btn ghost" data-a="shareReport" data-m="${m}">Share summary</button></div>
   <button class="muted" data-a="reportEmail" style="font-size:12px;text-align:center;min-height:28px">${MONTHS_L[+m.slice(5) - 1]} report goes to ${esc(S.settings.reportEmail || 'furknyucl23@gmail.com')} · change</button>
   ${trendsHtml(cur, mc, m)}
   </div>`;
+}
+
+/* ---------- full monthly report (printable / PDF) ---------- */
+function vReport(m) {
+  const [y, mo] = m.split('-').map(Number), name = MONTHS_L[mo - 1] + ' ' + y;
+  const st = monthStats(m), rt = reportText(m), last = new Date(y, mo, 0).getDate();
+  const prevM = [1, 2, 3].map(i => ym(new Date(y, mo - 1 - i, 1))), prev = prevM.map(x => monthStats(x));
+  const avgSpent = prev.reduce((s2, p) => s2 + p.spent, 0) / 3, vsAvg = avgSpent ? Math.round((st.spent / avgSpent - 1) * 100) : 0;
+  const net = st.earned - st.spent;
+  const kpi = (l, v, sub, col) => `<div class="rk"><div class="rl">${l}</div><div class="rv" style="${col ? 'color:' + col : ''}">${v}</div>${sub ? `<div class="rs">${sub}</div>` : ''}</div>`;
+  /* categories */
+  const cats = Object.entries(st.byCat).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]), tot = cats.reduce((a, e) => a + e[1], 0) || 1;
+  let a0 = -Math.PI / 2, arcs = '';
+  for (const [k, v] of cats) { const a1 = a0 + v / tot * Math.PI * 2, L = a1 - a0 > Math.PI ? 1 : 0, P = (r, a) => (60 + r * Math.cos(a)).toFixed(2) + ' ' + (60 + r * Math.sin(a)).toFixed(2); arcs += cats.length === 1 ? `<circle cx="60" cy="60" r="41" fill="none" stroke="${cat(k).color}" stroke-width="22"/>` : `<path d="M${P(52, a0)} A52 52 0 ${L} 1 ${P(52, a1)} L${P(30, a1)} A30 30 0 ${L} 0 ${P(30, a0)} Z" fill="${cat(k).color}" stroke="#fff" stroke-width="1"/>`; a0 = a1; }
+  const catRows = cats.map(([k, v]) => { const c = cat(k), av = prev.reduce((s2, p) => s2 + (p.byCat[k] || 0), 0) / 3, d = av ? Math.round((v / av - 1) * 100) : null, lim = c.limit;
+    const flag = lim && v > lim ? `<span class="rflag bad">over limit</span>` : lim ? `<span class="rflag">${Math.round(v / lim * 100)}% of limit</span>` : '';
+    return `<tr><td><i class="rdot" style="background:${c.color}"></i>${esc(c.name)}</td><td class="r">${fmt(v)}</td><td class="r">${Math.round(v / tot * 100)}%</td><td class="r ${['loan', 'baby', 'health'].includes(k) ? 'fixed' : d == null ? '' : d > 15 ? 'up' : d < -15 ? 'down' : ''}">${d == null ? '–' : (d > 0 ? '+' : '') + d + '%'}</td><td class="r">${flag}</td></tr>`; }).join('');
+  /* cards */
+  const byAcc = {}; for (const t of monthTx(m)) if (t.kind === 'expense' && (t.cur || 'TRY') === 'TRY') byAcc[t.acc] = (byAcc[t.acc] || 0) + t.amount;
+  const accE = Object.entries(byAcc).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]), accMax = accE.length ? accE[0][1] : 1;
+  const accRows = accE.map(([id, v]) => `<div class="rbar"><span class="rbl">${esc(acc(id).name)}</span><span class="rbt"><i style="width:${v / accMax * 100}%;background:${acc(id).color}"></i></span><span class="rbv">${fmt(v)}</span></div>`).join('');
+  /* 6-month trend */
+  const six = [5, 4, 3, 2, 1, 0].map(i => ym(new Date(y, mo - 1 - i, 1))).map(x => ({ m: x, st: monthStats(x) }));
+  const smax = Math.max(1, ...six.map(x => Math.max(x.st.spent, x.st.earned)));
+  const short = v => v >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'k' : Math.round(v) + '';
+  let trend = ''; six.forEach((x, i) => { const bx = 18 + i * 58, hS = x.st.spent / smax * 120, hE = x.st.earned / smax * 120;
+    trend += `<rect x="${bx}" y="${140 - hE}" width="20" height="${hE}" rx="3" fill="#2F9E44" opacity=".85"/><rect x="${bx + 22}" y="${140 - hS}" width="20" height="${hS}" rx="3" fill="${x.m === m ? '#5B3DF5' : '#A99BF7'}"/>
+    <text x="${bx + 21}" y="${136 - Math.max(hS, hE)}" text-anchor="middle" font-size="8" fill="#555">${short(x.st.spent)}</text><text x="${bx + 21}" y="154" text-anchor="middle" font-size="9" font-weight="${x.m === m ? 800 : 500}" fill="#333">${MONTHS[+x.m.slice(5) - 1].slice(0, 3)}</text>`; });
+  /* daily */
+  const daily = Array(last).fill(0); for (const t of monthTx(m)) if (t.kind === 'expense' && (t.cur || 'TRY') === 'TRY' && t.cat !== 'loan') daily[+t.date.slice(8, 10) - 1] += Math.max(0, t.amount);
+  const dmax = Math.max(1, ...daily), dw = 340 / last;
+  const dbars = daily.map((v, i) => `<rect x="${i * dw + 1}" y="${80 - v / dmax * 72}" width="${dw - 2}" height="${v / dmax * 72}" rx="1.5" fill="#5B3DF5" opacity="${v === dmax ? 1 : .55}"/>`).join('') + [1, 8, 15, 22, last].map(d => `<text x="${(d - .5) * dw}" y="92" text-anchor="middle" font-size="8" fill="#666">${d}</text>`).join('');
+  const topDay = daily.indexOf(dmax) + 1;
+  /* top expenses */
+  const big = monthTx(m).filter(t => t.kind === 'expense').sort((a, b) => b.amount - a.amount).slice(0, 10);
+  const bigRows = big.map(t => `<tr><td>${t.date.slice(8, 10)}.${t.date.slice(5, 7)}</td><td>${esc(t.note || cat(t.cat).name)}</td><td><i class="rdot" style="background:${cat(t.cat).color}"></i>${esc(cat(t.cat).name)}</td><td>${esc(acc(t.acc).name)}</td><td class="r">${fmt(t.amount, t.cur || 'TRY')}</td></tr>`).join('');
+  /* next month dues */
+  const nm = ym(new Date(y, mo, 1)), dues = upcoming(70).filter(u => ym(u.date) === nm);
+  const dueRows = dues.map(u => { const nmz = u.type === 'stmt' ? u.a.name + ' statement' : schedLabel(u.o.s, u.o.idx), amt = u.type === 'stmt' ? fmt(u.st.left.TRY) + (u.est ? ' (so far)' : '') : fmt(u.amount, u.cur); return `<tr><td>${String(u.date.getDate()).padStart(2, '0')}.${String(u.date.getMonth() + 1).padStart(2, '0')}</td><td>${esc(nmz)}</td><td class="r">${amt}</td></tr>`; }).join('');
+  const dueTot = dues.reduce((s2, u) => s2 + (u.type === 'stmt' ? (u.st.left.TRY || 0) : (u.cur || 'TRY') === 'TRY' ? u.amount : 0), 0);
+  /* insights */
+  const ins = [];
+  for (const t of rt.too.slice(0, 4)) ins.push(`<li class="bad">${esc(t.txt)}</li>`);
+  for (const g of rt.good.slice(0, 3)) ins.push(`<li class="good">${esc(g)}</li>`);
+  const pick = rt.too.slice(0, 2), save = pick.reduce((s2, t) => s2 + t.save, 0);
+  const advice = pick.length ? `Focus on <b>${pick.map(t => esc(t.c.name)).join(' and ')}</b>: getting back to your normal level saves about <b>${fmt(save)}</b> a month.` : 'Nothing out of the ordinary this month. Keep it up.';
+  const genAt = new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `<div class="page reppage">
+  <div class="noprint" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><button data-a="back" style="display:flex;align-items:center;gap:2px;font-weight:700;color:var(--accent);min-height:44px">${ico('back', 20)}Back</button><div style="display:flex;gap:8px"><button class="chip" data-a="repPrev">‹</button><button class="chip" data-a="repNext">›</button></div></div>
+  <div class="noprint grid2"><button class="btn" data-a="printReport">Save / share PDF</button><button class="btn ghost" data-a="mailReport" data-m="${m}">Email summary</button></div>
+  <div class="noprint muted" style="font-size:12px;text-align:center">"Save / share PDF" opens the print screen: tap the Share icon there to save the PDF or send it by Mail / Gmail.</div>
+  <div class="rep">
+    <div class="rhead"><div><div class="rtitle">Monthly spending report</div><div class="rsub">${name} · 1–${last} ${MONTHS_L[mo - 1]} ${y}</div></div><div class="rlogo"><img src="assets/icons/budgie-192.png" alt=""><span>Budgie</span></div></div>
+    <div class="rkpis">${kpi('Earned', fmt(st.earned), '', '#2F9E44')}${kpi('Spent', fmt(st.spent), avgSpent ? (vsAvg > 0 ? '+' : '') + vsAvg + '% vs 3-month avg' : '', '#5B3DF5')}${kpi(net >= 0 ? 'Left' : 'Overspent', fmt(Math.abs(net)), net >= 0 ? Math.round(net / (st.earned || 1) * 100) + '% of income kept' : 'spent more than earned', net >= 0 ? '#1C7ED6' : '#E03131')}${kpi('Invested', fmt(st.invested), rt.fx.length ? 'also spent ' + rt.fx.map(([c, v]) => fmt(v, c)).join(' + ') : '')}</div>
+    <div class="rsec">Summary</div>
+    <div class="rbox"><ul class="rins">${ins.join('') || '<li>All categories close to normal.</li>'}</ul><div class="radv">${advice}</div></div>
+    <div class="rsec">Spending by category</div>
+    <div class="rrow"><svg viewBox="0 0 120 120" width="130" height="130" class="rdonut">${arcs}<text x="60" y="57" text-anchor="middle" font-size="8" fill="#666">Spent</text><text x="60" y="70" text-anchor="middle" font-size="11" font-weight="800" fill="#15161C">₺${short(tot)}</text></svg>
+    <table class="rtab"><thead><tr><th>Category</th><th class="r">Amount</th><th class="r">Share</th><th class="r">vs avg</th><th class="r">Limit</th></tr></thead><tbody>${catRows}</tbody></table></div>
+    <div class="rsec">Spending by card</div><div class="rbox">${accRows || '—'}</div>
+    <div class="rsec pb">Last 6 months</div>
+    <div class="rbox"><svg viewBox="0 0 360 160" width="100%" style="max-height:150px;display:block;margin:0 auto">${trend}</svg><div class="rleg"><span><i style="background:#2F9E44"></i>Earned</span><span><i style="background:#A99BF7"></i>Spent</span></div></div>
+    <div class="rsec">Daily spending</div>
+    <div class="rbox"><svg viewBox="0 0 340 96" width="100%" preserveAspectRatio="none" style="height:110px;display:block">${dbars}</svg><div class="rs">Busiest day: ${topDay} ${MONTHS_L[mo - 1]} · ${fmt(dmax)} · daily average ${fmt(daily.reduce((a, b) => a + b, 0) / last)} (loan payments left out)</div></div>
+    <div class="rsec">Top 10 expenses</div>
+    <table class="rtab full"><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Card</th><th class="r">Amount</th></tr></thead><tbody>${bigRows}</tbody></table>
+    <div class="rsec">Due in ${MONTHS_L[(mo) % 12]}</div>
+    <table class="rtab full"><thead><tr><th>Date</th><th>Payment</th><th class="r">Amount</th></tr></thead><tbody>${dueRows || '<tr><td colspan="3">Nothing scheduled</td></tr>'}</tbody>${dueRows ? `<tfoot><tr><td></td><td><b>Total</b></td><td class="r"><b>${fmt(dueTot)}</b></td></tr></tfoot>` : ''}</table>
+    <div class="rfoot">Generated by Budgie on ${genAt} · amounts in ₺ unless shown · USD/EUR are never converted · baby, health and loans are not judged</div>
+  </div></div>`;
 }
 
 /* ---------- simple monthly report (no AI: compares with your own averages & limits) ---------- */
@@ -631,7 +712,7 @@ function reportText(m) {
     L.push(`Try to decrease: ${pick.map(t => t.c.name).join(' and ')}. Getting back to normal saves about ${fmt(save)}/month.`, '');
   } else L.push('Nothing out of the ordinary this month. 👍', '');
   if (big.length) L.push('Biggest spends: ' + big.map(t => (t.note || cat(t.cat).name) + ' ' + fmt(t.amount)).join(' · '));
-  return { subject: 'Budgie report · ' + name, body: L.join('\n') };
+  return { subject: 'Budgie report · ' + name, body: L.join('\n'), too, good, big, fx };
 }
 
 /* ---------- card picker (mini cards) & donut ---------- */
@@ -708,7 +789,7 @@ function trendsHtml(cur, acc = '', curM = ym(new Date())) {
 }
 
 function vBaby() {
-  const B = S.baby; document.body.style.backgroundColor = tintC('#F7EEF3');
+  const B = S.baby; setBodyGlow('#F7C6DA');
   const sumC = list => { const o = { TRY: 0, USD: 0, EUR: 0 }; for (const i of list) o[i.cur || 'TRY'] += (+i.price || 0); return o; };
   const fmtC = o => { const p = []; if (o.TRY || (!o.USD && !o.EUR)) p.push(fmt(o.TRY)); if (o.EUR) p.push(fmt(o.EUR, 'EUR')); if (o.USD) p.push(fmt(o.USD, 'USD')); return p.join('<br>'); };
   const tot = sumC(B.items), bought = sumC(B.items.filter(i => i.state === 'bought')), gifted = sumC(B.items.filter(i => i.state === 'gift'));
@@ -820,7 +901,7 @@ function vTrips() {
 }
 
 /* ---------------- sheets ---------------- */
-function sheetWrap(inner, tint) { return `<div class="sheetbg" data-a="closeBg"><div class="sheet" style="${tint ? 'background-color:' + tintC(tint) : ''}" data-stop="1">${inner}</div></div>`; }
+function sheetWrap(inner, tint) { return `<div class="sheetbg" data-a="closeBg"><div class="sheet" style="${tint ? glowCss(tint) : ''}" data-stop="1">${inner}</div></div>`; }
 function sAdd() {
   const d = U.draft, a = acc(d.acc), curs = d.kind === 'transfer' ? accCurs(acc(d.from)) : accCurs(a);
   if (!curs.includes(d.cur)) d.cur = curs[0];
@@ -1009,6 +1090,10 @@ const A = {
   scheds(el, ev) { if (ev) ev.preventDefault(); open({ name: 'scheds', prev: U.view }); },
   cats() { open({ name: 'cats', prev: U.view }); },
   trips() { open({ name: 'trips', prev: U.view }); },
+  openReport(el) { open({ name: 'report', m: el.dataset.m, prev: U.view }); },
+  printReport() { const t = document.title; document.title = 'Budgie report ' + U.view.m; setTimeout(() => { window.print(); document.title = t; }, 50); },
+  repPrev() { const [y, m] = U.view.m.split('-').map(Number); U.view.m = ym(new Date(y, m - 2, 1)); render(); },
+  repNext() { const [y, m] = U.view.m.split('-').map(Number); U.view.m = ym(new Date(y, m, 1)); render(); },
   mailReport(el) { const r = reportText(el.dataset.m), to = S.settings.reportEmail || 'furknyucl23@gmail.com'; location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.body); },
   async shareReport(el) { const r = reportText(el.dataset.m); try { if (navigator.share) await navigator.share({ title: r.subject, text: r.body }); else { await navigator.clipboard.writeText(r.body); toast('Report copied'); } } catch (e) {} },
   reportEmail() { const v = prompt('Send reports to which email?', S.settings.reportEmail || 'furknyucl23@gmail.com'); if (v && v.includes('@')) { S.settings.reportEmail = v.trim(); save(); render(); } },
@@ -1237,17 +1322,17 @@ function render() {
   if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/budgie-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
   if (U.locked) { app.innerHTML = `<div class="lock">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Budgie is locked</div><button class="btn" style="background:#fff;color:var(--accent);width:auto;padding:0 28px" data-a="unlock">Unlock with Face ID</button></div>`; return; }
   let main;
-  document.body.style.backgroundColor = '';
+  document.body.style.cssText = '';
   document.body.dataset.v = U.view ? 'sub' : 'main';
   if (U.view) {
     const v = U.view.name;
-    main = v === 'account' ? vAccount(U.view.id) : v === 'tx' ? vTxList() : v === 'scheds' ? vScheds() : v === 'cats' ? vCats() : v === 'trips' ? vTrips() : '';
+    main = v === 'report' ? vReport(U.view.m) : v === 'account' ? vAccount(U.view.id) : v === 'tx' ? vTxList() : v === 'scheds' ? vScheds() : v === 'cats' ? vCats() : v === 'trips' ? vTrips() : '';
   } else main = U.tab === 'home' ? vHome() : U.tab === 'month' ? vMonth() : U.tab === 'baby' ? vBaby() : vMore();
   const sheet = U.sheet === 'add' ? sAdd() : (U.sheet ? sOther() : '');
   const ae = document.activeElement; const focusK = ae && ae.dataset && ae.dataset.k; const selS = ae && ae.selectionStart;
   app.innerHTML = main + navBar() + sheet + (U.toast ? `<div class="toast">${esc(U.toast)}</div>` : '');
   if (focusK) { const el = app.querySelector(`[data-k="${focusK}"]`); if (el && el.type !== 'file' && el.type !== 'date') { el.focus(); try { el.setSelectionRange(selS, selS); } catch (_) {} } }
-  if (U.sheet === 'add') document.body.style.backgroundColor = '';
+  if (U.sheet === 'add') document.body.style.cssText = '';
 }
 
 /* events */
