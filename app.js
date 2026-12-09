@@ -1352,7 +1352,7 @@ function render() {
   if (U.welcome) { S = S || null; }
   if (!S && !U.welcome) return;
   if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/bird-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
-  if (U.locked) { app.innerHTML = `<div class="lock">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Budgie is locked</div><button class="btn" style="background:#fff;color:var(--accent);width:auto;padding:0 28px" data-a="unlock">Unlock with Face ID</button></div>`; return; }
+  if (U.locked) { app.innerHTML = `<button class="lock" data-a="unlock" style="width:100%;border:0">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Budgie is locked</div><div style="opacity:.8;font-size:15px">Tap anywhere to unlock with Face ID</div></button>`; return; }
   let main;
   document.body.style.cssText = '';
   document.body.dataset.v = U.view ? 'sub' : 'main';
@@ -1406,13 +1406,13 @@ let hiddenAt = 0;
 async function unlock() {
   try {
     const id = Uint8Array.from(atob(S.settings.lockId), c => c.charCodeAt(0));
-    await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id }], userVerification: 'required', timeout: 60000 } });
+    await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id, transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
     U.locked = false; render();
   } catch (e) { toast('Not unlocked, try again'); }
 }
 document.addEventListener('visibilitychange', () => {
   if (!S || !S.settings.lockId) return;
-  if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000) { U.locked = true; U.sheet = null; render(); unlock(); }
+  if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000) { U.locked = true; U.sheet = null; render(); }
 });
 
 function migrate() {
@@ -1430,7 +1430,7 @@ function migrate() {
   if (!S || !S.v) { U.welcome = true; render(); }
   if (U.welcome) return;
   migrate();
-  if (S.settings.lockId) { U.locked = true; render(); unlock(); }
+  if (S.settings.lockId) { U.locked = true; render(); }
   if (location.hash === '#add') { U.draft = newDraft(); U.sheet = 'add'; history.replaceState(null, '', location.pathname); }
   const r = S.settings.rates; if (!r.manual && (!r.at || Date.now() - r.at > 12 * 3600e3)) A.fetchRates(null, null, true).catch(() => {});
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
