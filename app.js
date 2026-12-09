@@ -201,7 +201,7 @@ async function checkLimits() {
   if (!n.limInit) { n.limInit = true; save(); return; } /* first run: don't alert for what is already over */
   if (changed) save();
   if (!fire.length) return;
-  try { const reg = await navigator.serviceWorker.ready; for (const f of fire) await reg.showNotification(f.title, { body: f.body, icon: 'assets/icons/budgie-192.png', tag: 'limit-' + f.title }); } catch (e) {}
+  try { const reg = await navigator.serviceWorker.ready; for (const f of fire) await reg.showNotification(f.title, { body: f.body, icon: 'assets/icons/bird-192.png', tag: 'limit-' + f.title }); } catch (e) {}
 }
 async function notifPost(path, body) {
   const r = await fetch(notifUrl() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: NS().token }, body || {})) });
@@ -677,7 +677,7 @@ function vReport(m) {
   <div class="noprint grid2"><button class="btn" data-a="printReport">Save / share PDF</button><button class="btn ghost" data-a="mailReport" data-m="${m}">Email summary</button></div>
   <div class="noprint muted" style="font-size:12px;text-align:center">"Save / share PDF" opens the print screen: tap the Share icon there to save the PDF or send it by Mail / Gmail.</div>
   <div class="rep">
-    <div class="rhead"><div><div class="rtitle">Monthly spending report</div><div class="rsub">${name} · 1–${last} ${MONTHS_L[mo - 1]} ${y}</div></div><div class="rlogo"><img src="assets/icons/budgie-192.png" alt=""><span>Budgie</span></div></div>
+    <div class="rhead"><div><div class="rtitle">Monthly spending report</div><div class="rsub">${name} · 1–${last} ${MONTHS_L[mo - 1]} ${y}</div></div><div class="rlogo"><img src="assets/icons/bird-192.png" alt=""><span>Budgie</span></div></div>
     <div class="rkpis">${kpi('Earned', fmt(st.earned), '', '#2F9E44')}${kpi('Spent', fmt(st.spent), avgSpent ? (vsAvg > 0 ? '+' : '') + vsAvg + '% vs 3-month avg' : '', '#5B3DF5')}${kpi(net >= 0 ? 'Left' : 'Overspent', fmt(Math.abs(net)), net >= 0 ? Math.round(net / (st.earned || 1) * 100) + '% of income kept' : 'spent more than earned', net >= 0 ? '#1C7ED6' : '#E03131')}${kpi('Invested', fmt(st.invested), rt.fx.length ? 'also spent ' + rt.fx.map(([c, v]) => fmt(v, c)).join(' + ') : '')}</div>
     <div class="rsec">Summary</div>
     <div class="rbox"><ul class="rins">${ins.join('') || '<li>All categories close to normal.</li>'}</ul><div class="radv">${advice}</div></div>
@@ -1351,7 +1351,7 @@ function render() {
   applyTheme();
   if (U.welcome) { S = S || null; }
   if (!S && !U.welcome) return;
-  if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/budgie-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
+  if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/bird-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
   if (U.locked) { app.innerHTML = `<div class="lock">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Budgie is locked</div><button class="btn" style="background:#fff;color:var(--accent);width:auto;padding:0 28px" data-a="unlock">Unlock with Face ID</button></div>`; return; }
   let main;
   document.body.style.cssText = '';
