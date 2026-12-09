@@ -450,7 +450,15 @@ function cardFace(a, w, h, extraStyle = '') {
   if (bg) return `<div class="ccard" style="width:${w};height:${h};background-color:${a.color};background-image:url('${bg}');${extraStyle}"></div>`;
   return `<div class="ccard" style="width:${w};height:${h};background:${a.color};${extraStyle}"><div class="noimg"><span style="font-size:15px">${esc(a.name)}</span><span style="font-size:11px;opacity:.8">${a.type === 'fx' ? a.cur : a.type}</span></div></div>`;
 }
-function badge(icon, color, size = 38) { return `<div class="badge" style="width:${size}px;height:${size}px;background:${color}">${ico(icon, Math.round(size / 2))}</div>`; }
+/* category icons as colourful emoji (Apple emoji on iPhone); 'emo:🥩' = custom emoji */
+const EMOJI = { cart: '🛒', food: '🍽️', coffee: '☕', home: '🏠', receipt: '🧾', repeat: '📺', bus: '🚌', car: '🚗', bag: '🛍️', heart: '🩺', scissors: '💇', film: '🎬', gift: '🎁', plane: '✈️', stroller: '🍼', book: '📚', bank: '🏦', dots: '📦', briefcase: '💼', star: '⭐', spark: '💡', undo: '💸', swap: '🤝', trend: '📈', coin: '🪙', shirt: '👕', bottle: '🍼', drop: '💧', tag: '🏷️' };
+function emojiOf(icon) { return icon && icon.startsWith('emo:') ? icon.slice(4) : EMOJI[icon]; }
+function uiBadge(icon, color, size = 38) { return `<div class="badge" style="width:${size}px;height:${size}px;background:${color}">${ico(icon, Math.round(size / 2))}</div>`; }
+function badge(icon, color, size = 38) {
+  const e = emojiOf(icon);
+  if (e) return `<div class="badge emo" style="width:${size}px;height:${size}px;background:${color}33;font-size:${Math.round(size * 0.55)}px;line-height:1">${e}</div>`;
+  return `<div class="badge" style="width:${size}px;height:${size}px;background:${color}">${ico(icon, Math.round(size / 2))}</div>`;
+}
 function txRow(t, opts = {}) {
   let icon, color, title, sub, amt, cls = '';
   const a = acc(t.acc), cur = t.cur || 'TRY';
@@ -813,8 +821,8 @@ function vBaby() {
   } else {
     const done = B.items.filter(i => i.state !== 'todo'), todo = B.items.filter(i => i.state === 'todo');
     const ms = [...new Set(todo.map(i => i.by || 'none'))].sort();
-    groups = ms.map(m => { const it = todo.filter(i => (i.by || 'none') === m); const sum = sumC(it); return `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${badge('cal', '#2B6CE5', 30)}<span style="font-size:15px;font-weight:800;flex:1">${m === 'none' ? 'No date' : ymLabel(m)}</span><span class="muted" style="font-size:12px;text-align:right">${fmtC(sum).replace(/<br>/g, ' + ')}</span></div>${it.map(itemRow).join('')}</div>`; }).join('')
-      + (done.length ? `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${badge('check', '#2F9E44', 30)}<span style="font-size:15px;font-weight:800;flex:1">Done</span><span class="muted" style="font-size:12px">${done.length} items</span></div>${done.map(itemRow).join('')}</div>` : '');
+    groups = ms.map(m => { const it = todo.filter(i => (i.by || 'none') === m); const sum = sumC(it); return `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${uiBadge('cal', '#2B6CE5', 30)}<span style="font-size:15px;font-weight:800;flex:1">${m === 'none' ? 'No date' : ymLabel(m)}</span><span class="muted" style="font-size:12px;text-align:right">${fmtC(sum).replace(/<br>/g, ' + ')}</span></div>${it.map(itemRow).join('')}</div>`; }).join('')
+      + (done.length ? `<div class="list"><div style="display:flex;align-items:center;gap:10px;padding:12px 14px 6px">${uiBadge('check', '#2F9E44', 30)}<span style="font-size:15px;font-weight:800;flex:1">Done</span><span class="muted" style="font-size:12px">${done.length} items</span></div>${done.map(itemRow).join('')}</div>` : '');
   }
   return `<div class="page">
   <div class="top" style="align-items:center"><div><div class="kicker">Due ${ymLabel(B.due)} · ${mleft > 0 ? mleft + ' months to go' : 'any day now'}</div><h1>Baby</h1></div><button class="btn sm" style="background:#D6336C" data-a="babyItem" data-id="">+ Item</button></div>
@@ -842,20 +850,20 @@ function vMore() {
   ${arch.length ? `<span class="lbl">Archived</span><div class="list">${arch.map(a => `<button class="li" data-a="editAcc" data-id="${a.id}">${cardFace(a, '46px', '29px', 'border-radius:5px;flex-shrink:0;filter:grayscale(.6)')}<div class="main"><div class="t">${esc(a.name)}</div><div class="s">Hidden · history kept · tap to restore</div></div>${ico('chev', 18)}</button>`).join('')}</div>` : ''}
   <span class="lbl">Money flow</span>
   <div class="list">
-    <button class="li" data-a="scheds">${badge('repeat', '#7048E8', 34)}<div class="main"><div class="t">Scheduled payments</div><div class="s">${S.schedules.length} bills, subscriptions & loans</div></div>${ico('chev', 18)}</button>
-    ${loans.map(s => { const li = loanInfo(s); return `<button class="li" data-a="editSched" data-id="${s.id}">${badge('bank', '#364FC7', 34)}<div class="main"><div class="t">${esc(s.name)} · ${li.done}/${s.count} paid</div><div class="s">${li.left ? li.left + ' left · ' + fmt(li.remaining) + ' remaining · ends ' + MONTHS[li.end.getMonth()] + ' ' + li.end.getFullYear() : 'Completed ✓'}</div></div>${ico('chev', 18)}</button>`; }).join('')}
-    <button class="li" data-a="allTx">${badge('search', '#495057', 34)}<div class="main"><div class="t">All transactions</div><div class="s">Search & filter · ${S.tx.length} items</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="cats">${badge('tag', '#E0457B', 34)}<div class="main"><div class="t">Categories & limits</div><div class="s">Icons, colours, monthly limits</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="trips">${badge('plane', '#1098AD', 34)}<div class="main"><div class="t">Trips</div><div class="s">${S.activeTrip ? 'Active: ' + esc((S.trips.find(t => t.id === S.activeTrip) || {}).name) : 'No active trip'}</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="rates">${badge('coin', '#F59F00', 34)}<div class="main"><div class="t">Exchange rates</div><div class="s">${S.settings.rates.USD ? '1 $ = ' + fmt(S.settings.rates.USD) + ' · 1 € = ' + fmt(S.settings.rates.EUR) : 'Not set'} · only for “Available” on cards</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="scheds">${uiBadge('repeat', '#7048E8', 34)}<div class="main"><div class="t">Scheduled payments</div><div class="s">${S.schedules.length} bills, subscriptions & loans</div></div>${ico('chev', 18)}</button>
+    ${loans.map(s => { const li = loanInfo(s); return `<button class="li" data-a="editSched" data-id="${s.id}">${uiBadge('bank', '#364FC7', 34)}<div class="main"><div class="t">${esc(s.name)} · ${li.done}/${s.count} paid</div><div class="s">${li.left ? li.left + ' left · ' + fmt(li.remaining) + ' remaining · ends ' + MONTHS[li.end.getMonth()] + ' ' + li.end.getFullYear() : 'Completed ✓'}</div></div>${ico('chev', 18)}</button>`; }).join('')}
+    <button class="li" data-a="allTx">${uiBadge('search', '#495057', 34)}<div class="main"><div class="t">All transactions</div><div class="s">Search & filter · ${S.tx.length} items</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="cats">${uiBadge('tag', '#E0457B', 34)}<div class="main"><div class="t">Categories & limits</div><div class="s">Icons, colours, monthly limits</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="trips">${uiBadge('plane', '#1098AD', 34)}<div class="main"><div class="t">Trips</div><div class="s">${S.activeTrip ? 'Active: ' + esc((S.trips.find(t => t.id === S.activeTrip) || {}).name) : 'No active trip'}</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="rates">${uiBadge('coin', '#F59F00', 34)}<div class="main"><div class="t">Exchange rates</div><div class="s">${S.settings.rates.USD ? '1 $ = ' + fmt(S.settings.rates.USD) + ' · 1 € = ' + fmt(S.settings.rates.EUR) : 'Not set'} · only for “Available” on cards</div></div>${ico('chev', 18)}</button>
   </div>
   <span class="lbl">Safety</span>
   <div class="list">
-    <div class="li" style="flex-wrap:wrap">${badge('moon', '#3B3F8C', 34)}<div class="main"><div class="t">Theme</div><div class="s">${themePref() === 'auto' ? 'Follows your iPhone' : themePref() === 'dark' ? 'Always dark' : 'Always light'}</div></div><div class="seg" style="width:100%">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${themePref() === k ? 'on' : ''}" data-a="setTheme" data-v="${k}">${l}</button>`).join('')}</div></div>
-    <button class="li" data-a="faceid">${badge('lock', '#15161C', 34)}<div class="main"><div class="t">Face ID lock</div><div class="s">${S.settings.lockId ? 'On · locks after 1 minute away' : 'Off'}</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="backup">${badge('download', '#1C7ED6', 34)}<div class="main"><div class="t">Back up now</div><div class="s">${S.settings.lastBackup ? 'Last: ' + dShort(new Date(S.settings.lastBackup)) : 'Never'} · save the file to iCloud Drive</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="restore">${badge('upload', '#495057', 34)}<div class="main"><div class="t">Restore from backup</div><div class="s">Replaces all data on this phone</div></div>${ico('chev', 18)}</button>
-    <button class="li" data-a="notif">${badge('bell', '#F76707', 34)}<div class="main"><div class="t">Notifications</div><div class="s">${S.settings.notif && S.settings.notif.on ? 'On · ' + S.settings.notif.days.map(d => d === 0 ? 'on the day' : d + ' day' + (d > 1 ? 's' : '') + ' before').join(', ') + ' · ' + pad(S.settings.notif.hour) + ':00' : 'Off · due dates on your lock screen'}</div></div>${ico('chev', 18)}</button>
+    <div class="li" style="flex-wrap:wrap">${uiBadge('moon', '#3B3F8C', 34)}<div class="main"><div class="t">Theme</div><div class="s">${themePref() === 'auto' ? 'Follows your iPhone' : themePref() === 'dark' ? 'Always dark' : 'Always light'}</div></div><div class="seg" style="width:100%">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button class="${themePref() === k ? 'on' : ''}" data-a="setTheme" data-v="${k}">${l}</button>`).join('')}</div></div>
+    <button class="li" data-a="faceid">${uiBadge('lock', '#15161C', 34)}<div class="main"><div class="t">Face ID lock</div><div class="s">${S.settings.lockId ? 'On · locks after 1 minute away' : 'Off'}</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="backup">${uiBadge('download', '#1C7ED6', 34)}<div class="main"><div class="t">Back up now</div><div class="s">${S.settings.lastBackup ? 'Last: ' + dShort(new Date(S.settings.lastBackup)) : 'Never'} · save the file to iCloud Drive</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="restore">${uiBadge('upload', '#495057', 34)}<div class="main"><div class="t">Restore from backup</div><div class="s">Replaces all data on this phone</div></div>${ico('chev', 18)}</button>
+    <button class="li" data-a="notif">${uiBadge('bell', '#F76707', 34)}<div class="main"><div class="t">Notifications</div><div class="s">${S.settings.notif && S.settings.notif.on ? 'On · ' + S.settings.notif.days.map(d => d === 0 ? 'on the day' : d + ' day' + (d > 1 ? 's' : '') + ' before').join(', ') + ' · ' + pad(S.settings.notif.hour) + ':00' : 'Off · due dates on your lock screen'}</div></div>${ico('chev', 18)}</button>
   </div>
   <div class="muted" style="text-align:center;font-size:12px;padding:8px 0 4px">Budgie · v1.1 · no AI · your data stays on this phone</div>
   </div>`;
@@ -903,7 +911,7 @@ function vCats() {
 function vTrips() {
   return `<div class="page">${backHead('Trips', `<button data-a="editTrip" data-id="" style="font-weight:700;color:var(--accent);min-height:44px">+ Add</button>`)}
   <div class="muted">While a trip is active, every new expense is tagged with it automatically. Each trip shows its total, and its expenses keep their real categories.</div>
-  <div class="list">${S.trips.map(t => { const tx = S.tx.filter(x => x.trip === t.id && x.kind === 'expense'); const sum = tx.filter(x => (x.cur || 'TRY') === 'TRY').reduce((s, x) => s + x.amount, 0); const on = S.activeTrip === t.id; return `<div class="li">${badge('plane', on ? '#1098AD' : '#ADB5BD', 36)}<button class="main" style="text-align:left" data-a="allTx" data-trip="${t.id}"><div class="t">${esc(t.name)}${t.business ? ' <span class="tag">business</span>' : ''}</div><div class="s">${tx.length} expenses · ${fmt(sum)}</div></button><button class="pill" style="${on ? 'background:#1098AD;color:#fff' : 'background:var(--chipbg);color:var(--ink)'};padding:6px 10px" data-a="tripActive" data-id="${t.id}">${on ? 'Active' : 'Start'}</button><button data-a="editTrip" data-id="${t.id}" aria-label="Edit trip" style="color:var(--sub);min-height:40px;padding:0 4px">${ico('edit', 18)}</button></div>`; }).join('')}</div></div>`;
+  <div class="list">${S.trips.map(t => { const tx = S.tx.filter(x => x.trip === t.id && x.kind === 'expense'); const sum = tx.filter(x => (x.cur || 'TRY') === 'TRY').reduce((s, x) => s + x.amount, 0); const on = S.activeTrip === t.id; return `<div class="li">${uiBadge('plane', on ? '#1098AD' : '#ADB5BD', 36)}<button class="main" style="text-align:left" data-a="allTx" data-trip="${t.id}"><div class="t">${esc(t.name)}${t.business ? ' <span class="tag">business</span>' : ''}</div><div class="s">${tx.length} expenses · ${fmt(sum)}</div></button><button class="pill" style="${on ? 'background:#1098AD;color:#fff' : 'background:var(--chipbg);color:var(--ink)'};padding:6px 10px" data-a="tripActive" data-id="${t.id}">${on ? 'Active' : 'Start'}</button><button data-a="editTrip" data-id="${t.id}" aria-label="Edit trip" style="color:var(--sub);min-height:40px;padding:0 4px">${ico('edit', 18)}</button></div>`; }).join('')}</div></div>`;
 }
 
 /* ---------------- sheets ---------------- */
@@ -913,7 +921,7 @@ function sAdd() {
   if (!curs.includes(d.cur)) d.cur = curs[0];
   const tint = d.kind === 'transfer' ? '#E3E1F4' : (a.tint || '#F6F5FB');
   const accBtns = (sel, key) => activeAccs().map(x => `<button class="accbtn ${x.id === sel ? 'on' : ''}" data-a="pickAcc" data-key="${key}" data-id="${x.id}"><span class="th ccard" style="background-color:${x.color};${(x.imgData || x.img) ? `background-image:url('${x.imgData || x.img}')` : ''}">${(x.imgData || x.img) ? '' : esc(x.type === 'fx' ? x.cur : x.type === 'cash' ? 'Cash' : x.name.slice(0, 6))}</span><span class="n">${esc(x.name)}</span></button>`).join('');
-  const cats = S.cats.filter(c => c.type === (d.kind === 'income' ? 'inc' : 'exp')).map(c => { const on = d.cat === c.id; return `<button class="catbtn ${on ? 'on' : ''}" style="${on ? 'background:' + c.color + ';border-color:' + c.color : ''}" data-a="pickCat" data-id="${c.id}"><span class="d" style="background:${on ? 'rgba(255,255,255,.25)' : c.color}">${ico(c.icon, 14)}</span>${esc(c.name)}</button>`; }).join('');
+  const cats = S.cats.filter(c => c.type === (d.kind === 'income' ? 'inc' : 'exp')).map(c => { const on = d.cat === c.id; return `<button class="catbtn ${on ? 'on' : ''}" style="${on ? 'background:' + c.color + ';border-color:' + c.color : ''}" data-a="pickCat" data-id="${c.id}">${emojiOf(c.icon) ? `<span class="d emo" style="background:${on ? 'rgba(255,255,255,.3)' : c.color + '33'}">${emojiOf(c.icon)}</span>` : `<span class="d" style="background:${on ? 'rgba(255,255,255,.25)' : c.color}">${ico(c.icon, 14)}</span>`}${esc(c.name)}</button>`; }).join('');
   const dt = parseD(d.date), today = ymd(new Date()), yest = ymd(new Date(Date.now() - 864e5)), dsel = d.date.slice(0, 10);
   const preview = d.kind !== 'transfer' ? `<div style="display:flex;justify-content:center">${cardFace(a, '220px', 'auto', 'aspect-ratio:1.586')}</div>` : '';
   const isCredit = a.type === 'credit';
@@ -1038,7 +1046,8 @@ function sCat(id) {
   <label class="field">Type<select id="c_type"><option value="exp" ${c.type === 'exp' ? 'selected' : ''}>Spending</option><option value="inc" ${c.type === 'inc' ? 'selected' : ''}>Income</option></select></label>
   <label class="field">Monthly limit (₺, spending only)<input inputmode="decimal" id="c_limit" value="${c.limit || ''}" placeholder="empty = no limit"></label>
   <label class="field">Colour<input type="color" id="c_color" value="${c.color}" style="padding:4px;height:46px"></label>
-  <span class="lbl">Icon</span><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px">${['cart', 'food', 'coffee', 'home', 'receipt', 'repeat', 'bus', 'car', 'bag', 'heart', 'scissors', 'film', 'gift', 'plane', 'stroller', 'book', 'bank', 'briefcase', 'star', 'spark', 'undo', 'trend', 'coin', 'shirt', 'bottle', 'drop', 'tag', 'dots'].map(i => `<button data-a="pickIcon" data-i="${i}" style="height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;${c.icon === i ? 'background:var(--ink);color:#fff' : 'background:#fff'}">${ico(i, 18)}</button>`).join('')}</div>
+  <span class="lbl">Icon</span><div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px">${['cart', 'food', 'coffee', 'home', 'receipt', 'repeat', 'bus', 'car', 'bag', 'heart', 'scissors', 'film', 'gift', 'plane', 'stroller', 'book', 'bank', 'briefcase', 'star', 'spark', 'undo', 'trend', 'coin', 'shirt', 'bottle', 'drop', 'tag', 'dots'].map(i => `<button data-a="pickIcon" data-i="${i}" style="height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;${c.icon === i ? 'background:var(--accent);box-shadow:0 0 0 2px var(--accent)' : 'background:var(--chipbg)'};font-size:22px">${emojiOf(i)}</button>`).join('')}</div>
+  <label class="field">Or any emoji you like<input id="c_emo" value="${c.icon && c.icon.startsWith('emo:') ? c.icon.slice(4) : ''}" placeholder="e.g. 🥩 🐶 ⛽" style="font-size:20px"></label>
   <input type="hidden" id="c_icon" value="${c.icon}">
   <button class="btn" data-a="saveCat" data-id="${id}">Save</button>`);
 }
@@ -1193,7 +1202,7 @@ const A = {
   saveCat(el) {
     const id = el.dataset.id, g = k => document.getElementById(k).value; const name = g('c_name').trim(); if (!name) { toast('Enter a name'); return; }
     const c = id ? cat(id) : { id: 'c' + uid() };
-    Object.assign(c, { name, type: g('c_type'), limit: num(g('c_limit')), color: g('c_color'), icon: g('c_icon') });
+    const ce = g('c_emo').trim(); Object.assign(c, { name, type: g('c_type'), limit: num(g('c_limit')), color: g('c_color'), icon: ce ? 'emo:' + [...ce][0] + ([...ce][1] === '\uFE0F' ? '\uFE0F' : '') : g('c_icon') });
     if (!id) S.cats.push(c); save(); U.sheet = null; toast('Saved');
   },
   editTrip(el) { U.sheet = { type: 'trip', id: el.dataset.id }; render(); },
@@ -1428,6 +1437,7 @@ function migrate() {
   render();
   queueNotifSync();
 })();
+window.__badge = badge;
 window.__money = { get S() { return S; }, U, buildReminders, reportText, checkLimits, statement, balAt, balances, cardInfo, upcoming, monthStats };
 })();
 
