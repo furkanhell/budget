@@ -146,12 +146,13 @@ function buildReminders() {
       body = (parts.join(' + ') || fmt(0)) + (u.est ? ' so far (statement not closed yet)' : ' left to pay');
     } else {
       const s = u.o.s; id = 'sc-' + u.o.key; name = schedLabel(s, u.o.idx);
-      body = fmt(u.amount, u.cur) + ' · ' + acc(s.acc).name;
+      body = s.variable ? 'Not paid yet' + (u.amount ? ' · last ' + fmt(u.amount) : '') + ' · ' + acc(s.acc).name : fmt(u.amount, u.cur) + ' · ' + acc(s.acc).name;
+      if (s.variable && s.invDay) { const inv = new Date(u.date.getFullYear(), u.date.getMonth(), s.invDay, n.hour, 0, 0); if (inv.getTime() >= now - 3600e3 && inv < u.date) out.push({ id: 'inv-' + u.o.key, at: inv.toISOString(), off: -1, name, short: 'bill out', title: name + ' bill is out', body: 'Due ' + pad(u.date.getDate()) + ' ' + MONTHS[u.date.getMonth()] + ' · tap Mark paid when you pay it' }); }
     }
     for (const off of n.days) {
       const d = new Date(u.date.getFullYear(), u.date.getMonth(), u.date.getDate() - off, n.hour, 0, 0);
       if (d.getTime() < now - 3600e3) continue;
-      out.push({ id: id + '-' + off, at: d.toISOString(), off, name, short: body.split(' · ')[0].replace(' left to pay', ''), title: name + ' ' + whenTxt(off), body });
+      out.push({ id: id + '-' + off, at: d.toISOString(), off, name, short: body.split(' · ')[0].replace(' left to pay', '').replace('Not paid yet', 'not paid'), title: name + ' ' + whenTxt(off), body });
     }
   }
   /* several reminders at the same moment become one notification */
@@ -159,7 +160,7 @@ function buildReminders() {
   for (const r of out) (groups[r.at + '|' + r.off] = groups[r.at + '|' + r.off] || []).push(r);
   const res = Object.values(groups).map(g => g.length === 1 ? { id: g[0].id, at: g[0].at, title: g[0].title, body: g[0].body } : {
     id: 'grp-' + g.map(r => r.id).sort().join('+').slice(0, 60), at: g[0].at,
-    title: g.length + ' payments ' + whenTxt(g[0].off),
+    title: g[0].off === -1 ? g.length + ' bills are out' : g.length + ' payments ' + whenTxt(g[0].off),
     body: g.map(r => r.name + ' ' + r.short).join(' · ')
   });
   /* baby list: one summary on the 1st of the month */
@@ -378,7 +379,7 @@ function upcoming(days = 30, accId = null) {
     for (const m of months) {
       const o = occurrence(s, m); if (!o || o.paid) continue;
       if (o.date < new Date(t0.getTime() - 20 * 864e5) || o.date > end) continue;
-      out.push({ type: 'sched', date: o.date, o, amount: s.amount, cur: s.cur || 'TRY', overdue: o.date < t0 });
+      out.push({ type: 'sched', date: o.date, o, amount: s.variable ? lastBill(s) : s.amount, bill: !!s.variable, cur: s.cur || 'TRY', overdue: o.date < t0 });
     }
   }
   for (const a of S.accounts) {
@@ -391,6 +392,11 @@ function upcoming(days = 30, accId = null) {
   }
   out.sort((x, y) => x.date - y.date);
   return out;
+}
+function lastBill(s) {
+  const keys = Object.keys(S.paid).filter(k => k.startsWith(s.id + '|')).sort();
+  for (let i = keys.length - 1; i >= 0; i--) { const t = S.tx.find(x => x.id === S.paid[keys[i]]); if (t) return t.amount; }
+  return 0;
 }
 function schedLabel(s, idx) { return s.name + (s.count ? ' · ' + idx + '/' + s.count : ''); }
 function loanInfo(s) {
@@ -514,7 +520,7 @@ function upRow(u) {
     return `<button class="li" data-a="openAcc" data-id="${a.id}"><div class="badge" style="background:${a.color};flex-direction:column;gap:0"><span style="font-size:9px;font-weight:700">${MONTHS[u.date.getMonth()].toUpperCase()}</span><span style="font-size:16px;font-weight:800;line-height:1">${pad(u.date.getDate())}</span></div><div class="main"><div class="t">${esc(a.name)} statement</div><div class="s">${u.overdue ? '<b style="color:var(--bad)">Overdue</b>' : u.est ? 'So far · closes ' + dShort(u.st.next) + ' · due ' + dShort(u.date) : 'Due ' + dShort(u.date)}</div></div><div style="text-align:right"><div class="amt">${fmt(u.st.left.TRY)}</div>${fx}</div></button>`;
   }
   const s = u.o.s, c = cat(s.cat), a = acc(s.acc);
-  return `<div class="li"><div class="badge" style="background:${c.color};flex-direction:column;gap:0"><span style="font-size:9px;font-weight:700">${MONTHS[u.date.getMonth()].toUpperCase()}</span><span style="font-size:16px;font-weight:800;line-height:1">${pad(u.date.getDate())}</span></div><div class="main"><div class="t">${esc(schedLabel(s, u.o.idx))}</div><div class="s">${u.overdue ? '<b style="color:var(--bad)">Not marked paid</b> · ' : ''}${esc(c.name)} · ${esc(a.name)}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="amt">${fmt(s.amount, s.cur || 'TRY')}</span><button class="pill" style="background:var(--chipbg);color:var(--ink);padding:5px 10px" data-a="payOcc" data-key="${u.o.key}">Mark paid</button></div></div>`;
+  return `<div class="li"><div class="badge" style="background:${c.color};flex-direction:column;gap:0"><span style="font-size:9px;font-weight:700">${MONTHS[u.date.getMonth()].toUpperCase()}</span><span style="font-size:16px;font-weight:800;line-height:1">${pad(u.date.getDate())}</span></div><div class="main"><div class="t">${esc(schedLabel(s, u.o.idx))}</div><div class="s">${u.overdue ? '<b style="color:var(--bad)">Not paid yet</b> · ' : ''}${s.variable ? (new Date() < new Date(u.date.getFullYear(), u.date.getMonth(), s.invDay || 1) ? 'Bill out on ' + pad(s.invDay || 1) + ' ' + MONTHS[u.date.getMonth()] + ' · ' : 'Bill out · ') : ''}${esc(c.name)} · ${esc(a.name)}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">${s.variable ? `<span class="amt" style="font-size:13px;color:var(--sub)">${u.amount ? 'last ' + fmt(u.amount) : 'amount on bill'}</span>` : `<span class="amt">${fmt(s.amount, s.cur || 'TRY')}</span>`}<button class="pill" style="background:var(--chipbg);color:var(--ink);padding:5px 10px" data-a="payOcc" data-key="${u.o.key}">Mark paid</button></div></div>`;
 }
 
 function vAccount(id) {
@@ -1016,6 +1022,8 @@ function sSched(id) {
   <div class="grid2"><label class="field">Amount<input inputmode="decimal" id="s_amount" value="${s.amount}"></label><label class="field">Day of month<input inputmode="numeric" id="s_day" value="${s.day}"></label></div>
   <label class="field">Category<select id="s_cat">${S.cats.filter(c => c.type === 'exp').map(c => `<option value="${c.id}" ${s.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
   <label class="field">Paid from<select id="s_acc">${activeAccs().map(a => `<option value="${a.id}" ${s.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+  <label class="field" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="s_var" ${s.variable ? 'checked' : ''} style="width:22px;height:22px"> Bill: amount changes every month (asked when paid)</label>
+  <label class="field">Bill comes out on day (optional)<input inputmode="numeric" id="s_inv" value="${s.invDay || ''}" placeholder="e.g. 9"></label>
   <label class="field">First month<input type="month" id="s_start" value="${s.start}"></label>
   <div class="grid2"><label class="field">Number of payments<input inputmode="numeric" id="s_count" value="${s.count || ''}" placeholder="empty = no end"></label><label class="field">First month is payment no.<input inputmode="numeric" id="s_idx" value="${s.startIndex || 1}"></label></div>
   <div class="muted" style="margin-top:-6px">For loans and instalments: enter the total number of payments, and the app labels them 1/6, 2/6… by itself.</div>
@@ -1109,8 +1117,16 @@ const A = {
   mcur(el) { U.mcur = el.dataset.c; render(); },
   payOcc(el) {
     const [sid, m] = el.dataset.key.split('|'); const s = S.schedules.find(x => x.id === sid); const o = s && occurrence(s, m); if (!o) return;
+    if (s.variable) { U.sheet = { type: 'billpay', key: el.dataset.key }; render(); setTimeout(() => { const i = document.getElementById('bp_amount'); if (i) i.focus(); }, 60); return; }
     const t = { id: uid(), kind: 'expense', acc: s.acc, amount: s.amount, cur: s.cur || 'TRY', cat: s.cat, date: ymd(new Date()) + 'T' + nowStr().slice(11), note: schedLabel(s, o.idx) };
     S.tx.push(t); S.paid[el.dataset.key] = t.id; save(); toast(schedLabel(s, o.idx) + ' marked paid ✓');
+  },
+  saveBillPay(el) {
+    const key = el.dataset.key, [sid, m] = key.split('|'), s = S.schedules.find(x => x.id === sid), o = s && occurrence(s, m); if (!o) return;
+    const amount = num(document.getElementById('bp_amount').value); if (!amount) { toast('Enter the amount on the bill'); return; }
+    const accId = document.getElementById('bp_acc').value;
+    const t = { id: uid(), kind: 'expense', acc: accId, amount, cur: 'TRY', cat: s.cat, date: ymd(new Date()) + 'T' + nowStr().slice(11), note: s.name + ' · ' + MONTHS_L[+m.slice(5) - 1] };
+    S.tx.push(t); S.paid[key] = t.id; save(); U.sheet = null; toast(s.name + ' paid ✓ ' + fmt(amount));
   },
   payStmt(el) {
     const a = acc(el.dataset.id), st = statement(a);
@@ -1164,10 +1180,10 @@ const A = {
   editSched(el) { U.sheet = { type: 'sched', id: el.dataset.id }; render(); },
   saveSched(el) {
     const id = el.dataset.id, g = k => document.getElementById(k).value;
-    const name = g('s_name').trim(), amount = num(g('s_amount')); if (!name || !amount) { toast('Enter name and amount'); return; }
+    const name = g('s_name').trim(), amount = num(g('s_amount')), variable = document.getElementById('s_var').checked; if (!name || (!amount && !variable)) { toast('Enter name and amount'); return; }
     const s = id ? S.schedules.find(x => x.id === id) : { id: 's' + uid() };
     const count = parseInt(g('s_count'), 10) || null;
-    Object.assign(s, { name, amount, day: clamp(+g('s_day') || 1, 1, 31), cat: g('s_cat'), acc: g('s_acc'), start: g('s_start') || ym(new Date()), count, startIndex: clamp(parseInt(g('s_idx'), 10) || 1, 1, count || 999), loan: !!count && g('s_cat') === 'loan' });
+    Object.assign(s, { name, amount: amount || 0, variable, invDay: variable ? clamp(parseInt(g('s_inv'), 10) || 0, 0, 31) || null : null, day: clamp(+g('s_day') || 1, 1, 31), cat: g('s_cat'), acc: g('s_acc'), start: g('s_start') || ym(new Date()), count, startIndex: clamp(parseInt(g('s_idx'), 10) || 1, 1, count || 999), loan: !!count && g('s_cat') === 'loan' });
     if (!id) S.schedules.push(s); save(); U.sheet = null; toast('Saved');
   },
   pauseSched(el) { const s = S.schedules.find(x => x.id === el.dataset.id); s.paused = !s.paused; save(); U.sheet = null; render(); },
@@ -1270,6 +1286,13 @@ function sOther() {
   if (sh.type === 'other') { const t = S.tx.find(x => x.id === sh.id); return sGeneric('Transaction', `<div class="list">${txRow(t)}</div><div class="muted">This is ${({ invest: 'money moved to an investment', investout: 'money returned from an investment', payin: 'a card payment', loanin: 'a loan you received', adjust: 'a balance correction' })[t.kind] || 'a record'}, so it isn't counted as spending or income.</div><button class="btn danger" data-a="delTx">Delete</button>`); }
   if (sh.type === 'acc') return sAcc(sh.id);
   if (sh.type === 'sched') return sSched(sh.id);
+  if (sh.type === 'billpay') {
+    const [sid, m] = sh.key.split('|'), s = S.schedules.find(x => x.id === sid), last = lastBill(s);
+    return sGeneric('Pay ' + s.name, `<div class="muted">${MONTHS_L[+m.slice(5) - 1]} bill · due ${pad(s.day)} ${MONTHS[+m.slice(5) - 1]}${last ? ' · last time ' + fmt(last) : ''}</div>
+      <label class="field">Amount on the bill (₺)<input id="bp_amount" inputmode="decimal" placeholder="0,00" autocomplete="off" style="font-size:22px;font-weight:800"></label>
+      <label class="field">Paid from<select id="bp_acc">${activeAccs().map(a => `<option value="${a.id}" ${s.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+      <button class="btn" data-a="saveBillPay" data-key="${sh.key}">Save as paid</button>`);
+  }
   if (sh.type === 'cat') return sCat(sh.id);
   if (sh.type === 'trip') { const t = sh.id ? S.trips.find(x => x.id === sh.id) : { name: '', business: false }; return sGeneric(sh.id ? 'Edit trip' : 'New trip', `<label class="field">Name<input id="t_name" value="${esc(t.name)}" placeholder="e.g. France · Jan 2027"></label><label style="display:flex;align-items:center;gap:10px;font-weight:600"><input type="checkbox" id="t_bus" ${t.business ? 'checked' : ''} style="width:22px;height:22px"> Business trip (company pays)</label><button class="btn" data-a="saveTrip" data-id="${sh.id || ''}">Save</button>${sh.id ? `<button class="btn danger" data-a="delTrip" data-id="${sh.id}">Delete trip</button>` : ''}`); }
   if (sh.type === 'check') { const a = acc(sh.id), st = statement(a); return sGeneric('Check statement', `<div class="muted">Statement closed ${dShort(st.close)}. The app counts <b>${fmt(st.charges.TRY, 'TRY', { exact: true })}</b>${st.charges.USD ? ' + ' + fmt(st.charges.USD, 'USD', { exact: true }) : ''}${st.charges.EUR ? ' + ' + fmt(st.charges.EUR, 'EUR', { exact: true }) : ''} for it.</div><label class="field">Statement total from your bank (₺)<input inputmode="decimal" id="chk_try" placeholder="e.g. 12.240,50"></label><button class="btn" data-a="doCheck" data-id="${a.id}">Compare</button><div id="chk_out"></div><div class="muted" style="margin-top:6px">Already paid this statement from your bank, and the debt on the card is right?</div><button class="btn ghost" data-a="stmtSettled" data-id="${a.id}">Already paid · clear this statement</button>`, a.tint); }
@@ -1345,7 +1368,7 @@ app.addEventListener('click', ev => {
 });
 app.addEventListener('change', ev => {
   if (ev.target.id === 'n_hour') { NS().hour = +ev.target.value; notifSig = ''; save(); render(); return; }
-  if (ev.target.id === 'startFile') readJsonFile(ev.target.files[0], d => { S = d; U.welcome = false; save(); toast('Your data is loaded ✓'); });
+  if (ev.target.id === 'startFile') readJsonFile(ev.target.files[0], d => { S = d; U.welcome = false; migrate(); save(); toast('Your data is loaded ✓'); });
 });
 app.addEventListener('input', ev => {
   const el = ev.target, k = el.dataset && el.dataset.k;
@@ -1383,11 +1406,21 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000) { U.locked = true; U.sheet = null; render(); unlock(); }
 });
 
+function migrate() {
+  if (!S || !S.settings) return;
+  if (!S.settings.billsAdded) {
+    const start = ym(new Date());
+    const bills = [['bill-elec', 'Electricity', 9, 17], ['bill-gas', 'Natural gas', 4, 14], ['bill-water', 'Water', 10, 15], ['bill-net', 'Internet', 10, 15]];
+    for (const [id, name, inv, due] of bills) if (!S.schedules.find(x => x.id === id)) S.schedules.push({ id, name, cat: 'home', acc: 'bonus', amount: 0, variable: true, invDay: inv, day: due, start });
+    S.settings.billsAdded = true; save();
+  }
+}
 /* start */
 (async function start() {
   S = await load();
   if (!S || !S.v) { U.welcome = true; render(); }
   if (U.welcome) return;
+  migrate();
   if (S.settings.lockId) { U.locked = true; render(); unlock(); }
   if (location.hash === '#add') { U.draft = newDraft(); U.sheet = 'add'; history.replaceState(null, '', location.pathname); }
   const r = S.settings.rates; if (!r.manual && (!r.at || Date.now() - r.at > 12 * 3600e3)) A.fetchRates(null, null, true).catch(() => {});
