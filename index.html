@@ -95,7 +95,12 @@ h2{margin:0;font-size:17px;font-weight:800}
 .sugg b{font-weight:800}
 .muted{color:var(--sub);font-size:13px}
 .empty{padding:22px;text-align:center;color:var(--sub);font-size:14px}
-.lock{position:fixed;inset:0;background:var(--accent);color:#fff;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+.lock{position:fixed;inset:0;width:100%;border:0;background:var(--bg);color:var(--ink);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font:inherit;overflow:hidden;-webkit-tap-highlight-color:transparent}
+.lockglow{position:absolute;left:50%;top:44%;width:420px;height:420px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(52,199,89,.38) 0%,rgba(52,199,89,.12) 40%,transparent 70%);pointer-events:none}
+.lockicon{position:relative;width:118px;height:118px;border-radius:27px;box-shadow:0 14px 40px rgba(0,0,0,.28);margin-bottom:14px}
+.lockname{position:relative;font-size:30px;font-weight:800;letter-spacing:-.5px}
+.lockhint{position:relative;display:flex;align-items:center;gap:6px;opacity:.6;font-size:15px}
+.lockhint svg{width:15px;height:15px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + var(--sab));background:var(--ink);color:#fff;border-radius:12px;padding:10px 16px;font-size:14px;font-weight:600;z-index:70;max-width:90vw}
 .insight{background:#FFF4D6;border-radius:14px;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:13px;color:#5A4207;font-weight:600}
 .tag{font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px;background:var(--chipbg);color:var(--sub)}

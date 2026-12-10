@@ -1352,7 +1352,7 @@ function render() {
   if (U.welcome) { S = S || null; }
   if (!S && !U.welcome) return;
   if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/bird-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
-  if (U.locked) { app.innerHTML = `<button class="lock" data-a="unlock" style="width:100%;border:0">${ico('lock', 44)}<div style="font-size:22px;font-weight:800">Budgie is locked</div><div style="opacity:.8;font-size:15px">Tap anywhere to unlock with Face ID</div></button>`; return; }
+  if (U.locked) { app.innerHTML = `<button class="lock" data-a="unlock"><div class="lockglow"></div><img src="assets/icons/bird-512.png" alt="" class="lockicon"><div class="lockname">Budgie</div><div class="lockhint">${ico('lock', 15)} Tap to unlock</div></button>`; return; }
   let main;
   document.body.style.cssText = '';
   document.body.dataset.v = U.view ? 'sub' : 'main';
@@ -1438,7 +1438,7 @@ function migrate() {
   queueNotifSync();
 })();
 window.__badge = badge;
-window.__money = { get S() { return S; }, U, buildReminders, reportText, checkLimits, statement, balAt, balances, cardInfo, upcoming, monthStats };
+window.__money = { get S() { return S; }, U, render, buildReminders, reportText, checkLimits, statement, balAt, balances, cardInfo, upcoming, monthStats };
 })();
 
 function fitAmt(el){ if(!el) return; const c=fitAmt.c||(fitAmt.c=document.createElement('canvas').getContext('2d')); const cs=getComputedStyle(el); c.font=cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily; const w=c.measureText(el.value||el.placeholder||'0').width; const ls=parseFloat(cs.letterSpacing)||0; el.style.width=Math.ceil(w+ls*(el.value||'0').length+4)+'px'; }
