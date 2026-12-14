@@ -1,5 +1,5 @@
 // Offline cache: the app works without internet after the first open.
-const C = 'budgie-v27';
+const C = 'budgie-v28';
 const FILES = ['./', 'index.html', 'app.js', 'dict.js', 'babycat.js', 'manifest.webmanifest',
   'assets/cards/vakif.jpg', 'assets/cards/ms.jpg', 'assets/cards/bonus.jpg', 'assets/cards/enpara.jpg', 'assets/cards/tkpay.jpg',
   'assets/icons/bird-180.png', 'assets/icons/bird-192.png', 'assets/icons/bird-512.png'];
@@ -17,6 +17,6 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(d.title || 'Budgie', { body: d.body || '', tag: d.tag || undefined, icon: 'assets/icons/bird-192.png', badge: 'assets/icons/bird-192.png', data: { url: './' } }));
 });
 self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => { for (const c of cs) if ('focus' in c) return c.focus(); return self.clients.openWindow('./'); }));
+  e.notification.close(); const bk = String(e.notification.tag || '').startsWith('backup');
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => { for (const c of cs) if ('focus' in c) { if (bk) c.postMessage({ do: 'backup' }); return c.focus(); } return self.clients.openWindow(bk ? './?backup=1' : './'); }));
 });

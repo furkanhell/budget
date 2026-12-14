@@ -172,9 +172,9 @@ function buildReminders() {
   if (due.length) res.push({ id: 'baby-' + fm, at: first.toISOString(), title: due.length + ' baby item' + (due.length > 1 ? 's' : '') + ' to buy by ' + MONTHS_L[first.getMonth()], body: due.slice(0, 3).map(i => i.name).join(' · ') + (due.length > 3 ? ' +' + (due.length - 3) + ' more' : '') });
   /* backup: when 2 weeks pass without one */
   const base = S.settings.lastBackup || n.since || now;
-  const b = new Date(base + 14 * 864e5); b.setHours(n.hour, 0, 0, 0);
+  const b = new Date(base + 7 * 864e5); b.setHours(n.hour, 0, 0, 0);
   while (b.getTime() < now - 3600e3) b.setDate(b.getDate() + 7); /* then once a week until you back up */
-  res.push({ id: 'backup-' + ymd(new Date(base)), at: b.toISOString(), title: 'Time for a Budgie backup', body: S.settings.lastBackup ? 'Last backup was 2 weeks ago. More → Back up now.' : 'No backup yet. More → Back up now.' });
+  res.push({ id: 'backup-' + ymd(new Date(base)), at: b.toISOString(), title: 'Time for a Budgie backup', body: 'Tap here, then Save to Files → iCloud Drive.' });
   return res;
 }
 /* spending limits: shown right away on this phone (80% and 100%, once each per month) */
@@ -398,6 +398,51 @@ function lastBill(s) {
   for (let i = keys.length - 1; i >= 0; i--) { const t = S.tx.find(x => x.id === S.paid[keys[i]]); if (t) return t.amount; }
   return 0;
 }
+/* planning: salary, fixed costs, safe to spend, forecast */
+function toTRY(v, cur) { const r = rate(cur || 'TRY'); return r ? v * r : 0; }
+function salaryEst() {
+  const now = new Date();
+  for (let i = 0; i < 4; i++) { const m = ym(addMonths(now, -i)); let v = 0; for (const t of monthTx(m)) if (t.kind === 'income' && t.cat === 'salary') v += toTRY(t.amount, t.cur); if (v > 0) return v; }
+  return 0;
+}
+function instParts(ymStr) { /* card instalments: parts 2..n of earlier purchases that fall in this month */
+  const out = [];
+  for (const t of S.tx) if (t.kind === 'expense' && (t.inst || 1) > 1) {
+    const k = monthsBetween(t.date.slice(0, 7), ymStr);
+    if (k >= 1 && k < t.inst) out.push({ name: (t.note || cat(t.cat).name) + ' · ' + (k + 1) + '/' + t.inst, amount: toTRY(t.amount / t.inst, t.cur), inst: true, acc: t.acc });
+  }
+  return out;
+}
+function fixedFor(ymStr, unpaidOnly) {
+  const items = [];
+  for (const s of S.schedules) {
+    if (s.paused) continue; const o = occurrence(s, ymStr); if (!o || (unpaidOnly && o.paid)) continue;
+    items.push({ name: schedLabel(s, o.idx), amount: s.variable ? lastBill(s) : toTRY(s.amount, s.cur), day: o.date.getDate(), est: !!s.variable, acc: s.acc });
+  }
+  items.sort((a, b) => a.day - b.day);
+  for (const p of instParts(ymStr)) items.push(p);
+  return { items, total: items.reduce((a, b) => a + b.amount, 0) };
+}
+function safeToSpend() {
+  const now = new Date(), m = ym(now); let earned = 0, spent = 0;
+  for (const t of monthTx(m)) { if (t.kind === 'income') earned += toTRY(t.amount, t.cur); else if (t.kind === 'expense') spent += toTRY(t.amount, t.cur) / ((t.inst || 1) > 1 ? t.inst : 1); }
+  const salary = salaryEst(), income = Math.max(earned, salary), fixed = fixedFor(m, true);
+  const daysLeft = daysIn(now.getFullYear(), now.getMonth()) - now.getDate() + 1, left = income - spent - fixed.total;
+  return { income, earned, salary, spent, fixed, left, daysLeft, perDay: left > 0 ? Math.floor(left / daysLeft) : 0 };
+}
+function upWindow() { /* upcoming = rest of this month; in the last week also the first week of next month */
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), dim = daysIn(y, mo);
+  const end = dim - now.getDate() < 7 ? new Date(y, mo + 1, 7) : new Date(y, mo, dim);
+  return { days: Math.round((end - dayStart(now)) / 864e5), label: end.getMonth() === mo ? 'by end of ' + MONTHS_L[mo] : 'by ' + end.getDate() + ' ' + MONTHS[end.getMonth()] };
+}
+function forecastHtml() {
+  const now = new Date(), sal = salaryEst();
+  const rows = [1, 2, 3].map(i => {
+    const m = ym(addMonths(now, i)), f = fixedFor(m, false), pct = sal ? Math.min(100, f.total / sal * 100) : 0, over = sal && f.total > sal;
+    return `<button class="li" data-a="fcMonth" data-m="${m}" style="flex-direction:column;align-items:stretch;gap:7px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="t" style="font-weight:800">${MONTHS_L[+m.slice(5) - 1]}</span><span style="font-size:12.5px;color:var(--sub)"><b style="color:var(--ink)">${fmt(Math.round(f.total))}</b> fixed${sal ? ` · <b style="color:${over ? 'var(--bad)' : 'var(--good)'}">${fmt(Math.round(sal - f.total))}</b> ${over ? 'short' : 'left'}` : ''}</span></div>${sal ? `<div style="height:9px;border-radius:6px;background:var(--chipbg);overflow:hidden"><div style="height:100%;width:${pct}%;background:${over ? 'var(--bad)' : 'var(--accent)'};border-radius:6px"></div></div>` : ''}</button>`;
+  }).join('');
+  return `<div class="row-between"><span class="lbl">Next 3 months · fixed costs</span><span class="muted" style="font-size:12px">${sal ? 'vs salary' : 'add salary to compare'}</span></div><div class="list">${rows}</div>`;
+}
 function schedLabel(s, idx) { return s.name + (s.count ? ' · ' + idx + '/' + s.count : ''); }
 function loanInfo(s) {
   const paidN = Object.keys(S.paid).filter(k => k.startsWith(s.id + '|')).length;
@@ -486,7 +531,7 @@ function backHead(title, right = '') {
 /* ---------------- views ---------------- */
 function vHome() {
   const now = new Date();
-  const up = upcoming(30);
+  const W = upWindow(), up = upcoming(W.days);
   const tot = { TRY: 0, USD: 0, EUR: 0 }; let nStmt = 0, nOther = 0;
   for (const u of up) { if (u.type === 'stmt') { nStmt++; for (const c in u.st.left) tot[c] += u.st.left[c]; } else { nOther++; tot[u.cur] += u.amount; } }
   const fxp = ['USD', 'EUR'].filter(c => tot[c] > 0).map(c => `<span class="fxpill">+ ${fmt(tot[c], c)}</span>`).join('');
@@ -508,16 +553,20 @@ function vHome() {
   const ins = insight();
   const backupDue = !S.settings.lastBackup || (Date.now() - S.settings.lastBackup) > 7 * 864e5;
   const firstRun = !S.settings.balancesChecked;
+  const sf = safeToSpend();
+  const safeBox = sf.income ? `<button class="box" data-a="safeInfo" style="display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;width:100%"><div><div style="font-size:12px;font-weight:700;color:var(--sub)">Safe to spend today</div><div style="font-size:28px;font-weight:800;letter-spacing:-.02em;color:${sf.left > 0 ? 'var(--good)' : 'var(--bad)'}">${fmt(sf.perDay)}</div></div><div style="text-align:right;font-size:12.5px;color:var(--sub);line-height:1.45">${sf.left > 0 ? `<b style="color:var(--ink)">${fmt(Math.round(sf.left))}</b> left<br>for ${sf.daysLeft} day${sf.daysLeft === 1 ? '' : 's'}` : `Over by<br><b style="color:var(--bad)">${fmt(Math.round(-sf.left))}</b>`}</div></button>` : `<button class="box" data-a="safeInfo" style="text-align:left;width:100%;font-size:13px;color:var(--sub)"><b style="color:var(--ink)">Safe to spend today</b><br>Add your salary as income (category Salary) to see it.</button>`;
   return `<div class="page">
   <div class="top"><div><div class="kicker">${MONTHS_L[now.getMonth()]} ${now.getFullYear()}</div><h1>Home</h1></div>${S.activeTrip ? `<span class="tag" style="background:#1098AD;color:#fff">${ico('plane', 12)} ${esc((S.trips.find(t => t.id === S.activeTrip) || {}).name)}</span>` : ''}</div>
   ${firstRun ? `<button class="insight" style="background:var(--chipbg);color:var(--ink);text-align:left" data-a="checkBalances">${ico('check', 18)}<span>Welcome! Check your account balances once, so everything matches your bank. Tap here.</span></button>` : ''}
-  <div class="hero"><div class="k">Due in the next 30 days</div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big">${fmt(tot.TRY)}</span>${fxp}</div><div class="k" style="font-weight:500">${nStmt} card statement${nStmt === 1 ? '' : 's'} · ${nOther} scheduled payment${nOther === 1 ? '' : 's'}</div></div>
+  <div class="hero"><div class="k">Due ${W.label}</div><div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><span class="big">${fmt(tot.TRY)}</span>${fxp}</div><div class="k" style="font-weight:500">${nStmt} card statement${nStmt === 1 ? '' : 's'} · ${nOther} scheduled payment${nOther === 1 ? '' : 's'}</div></div>
+  ${safeBox}
   <div class="row-between"><span class="lbl">My cards</span><span class="muted" style="font-size:12px">${activeAccs().length} accounts · swipe</span></div>
   <div class="scroller">${cards}</div>
   <div class="row-between"><span class="lbl">Latest spendings</span><a href="#" data-a="allTx">See all</a></div>
   <div class="list">${latest.map(t => txRow(t)).join('') || '<div class="empty">No transactions yet</div>'}</div>
-  <div class="row-between"><span class="lbl">Upcoming · next 30 days</span><a href="#" data-a="scheds">Manage</a></div>
-  <div class="list">${up.map(upRow).join('') || '<div class="empty">Nothing due in the next 30 days</div>'}</div>
+  <div class="row-between"><span class="lbl">Upcoming · ${W.label}</span><a href="#" data-a="scheds">Manage</a></div>
+  <div class="list">${up.map(upRow).join('') || '<div class="empty">Nothing else due ' + W.label + '</div>'}</div>
+  ${forecastHtml()}
   ${ins ? `<div class="insight">${ico('trend', 18)}<span>${esc(ins)}</span></div>` : ''}
   ${backupDue ? `<button class="insight" style="background:var(--chipbg);color:var(--ink);text-align:left" data-a="backup">${ico('download', 18)}<span>${S.settings.lastBackup ? 'Last backup was over a week ago.' : 'No backup yet.'} Tap to save a backup file to iCloud Drive.</span></button>` : ''}
   </div>`;
@@ -809,6 +858,9 @@ function vBaby() {
   const tot = sumC(B.items), bought = sumC(B.items.filter(i => i.state === 'bought')), gifted = sumC(B.items.filter(i => i.state === 'gift'));
   const toBuy = sumC(B.items.filter(i => i.state === 'todo'));
   const [dy, dm] = B.due.split('-').map(Number); const now = new Date(); const mleft = (dy - now.getFullYear()) * 12 + (dm - 1 - now.getMonth());
+  let needT = toBuy.TRY - (+B.fund || 0); const needFx = [];
+  for (const c of ['EUR', 'USD']) if (toBuy[c]) { if (rate(c)) needT += toTRY(toBuy[c], c); else needFx.push(fmt(toBuy[c], c)); }
+  const needTxt = needT <= 0 && !needFx.length ? 'Fund covers the list ✓' : `Still needed ${fmt(Math.max(0, Math.round(needT)))}${needFx.length ? ' + ' + needFx.join(' + ') : ''}${needT > 0 ? `<br>Save <b>${fmt(Math.ceil(needT / Math.max(1, mleft)))}</b>/mo until ${MONTHS[dm - 1]}` : ''}`;
   const itemRow = i => {
     const st = i.state;
     const box = st === 'bought' ? `<span class="check b" style="color:#fff">${ico('check', 15, 3)}</span>` : st === 'gift' ? `<span class="check g" style="color:#fff">${ico('gift', 15, 2.2)}</span>` : '<span class="check"></span>';
@@ -827,7 +879,7 @@ function vBaby() {
   return `<div class="page">
   <div class="top" style="align-items:center"><div><div class="kicker">Due ${ymLabel(B.due)} · ${mleft > 0 ? mleft + ' months to go' : 'any day now'}</div><h1>Baby</h1></div><button class="btn sm" style="background:#D6336C" data-a="babyItem" data-id="">+ Item</button></div>
   <div class="grid2">
-    <div class="box" style="background:#D6336C;color:#fff;display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;color:#FFE0EC;font-weight:600">Baby fund</span><span style="font-size:24px;font-weight:800">${fmt(B.fund)}</span><button data-a="babyFund" style="align-self:flex-start;font-size:12px;font-weight:700;border-radius:9px;background:#fff;color:#D6336C;min-height:32px;padding:0 10px">+ Add to fund</button></div>
+    <div class="box" style="background:#D6336C;color:#fff;display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;color:#FFE0EC;font-weight:600">Baby fund</span><span style="font-size:24px;font-weight:800">${fmt(B.fund)}</span><span style="font-size:11.5px;color:#FFE0EC;line-height:1.4">${needTxt}</span><button data-a="babyFund" style="align-self:flex-start;font-size:12px;font-weight:700;border-radius:9px;background:#fff;color:#D6336C;min-height:32px;padding:0 10px">+ Add to fund</button></div>
     <div class="box" style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:12.5px;white-space:nowrap">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">List total</span><span style="font-weight:800;text-align:right">${fmtC(tot)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Bought</span><span style="font-weight:800;text-align:right;color:#2F9E44">${fmtC(bought)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Gifted</span><span style="font-weight:800;text-align:right;color:#D6336C">${fmtC(gifted)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">To buy</span><span style="font-weight:800;text-align:right">${fmtC(toBuy)}</span></div>
     </div>
@@ -1229,6 +1281,8 @@ const A = {
   setTheme(el) { S.settings.theme = el.dataset.v; save(); render(); },
   disableLock() { S.settings.lockId = null; save(); U.sheet = null; toast('Face ID lock is off'); },
   unlock() { unlock(); },
+  safeInfo() { U.sheet = { type: 'safe' }; render(); },
+  fcMonth(el) { U.sheet = { type: 'fc', m: el.dataset.m }; render(); },
   notif() { U.sheet = { type: 'notif' }; render(); },
   notifOn() { notifTurnOn(); },
   pickBabySugg(el) { const n = document.getElementById('bi_name'), a = document.getElementById('bi_area'); if (n) n.value = el.dataset.name; if (a) a.value = el.dataset.area; const b = document.getElementById('bi_sugg'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } const p = document.getElementById('bi_price'); if (p) p.focus(); },
@@ -1284,7 +1338,7 @@ function pickJson(cb) {
 function doBackup() {
   const data = JSON.stringify(S); const name = 'money-backup-' + ymd(new Date()) + '.json';
   const file = new File([data], name, { type: 'application/json' });
-  const done = () => { S.settings.lastBackup = Date.now(); save(); render(); };
+  const done = () => { S.settings.lastBackup = Date.now(); if (U.sheet && U.sheet.type === 'backupNow') U.sheet = null; save(); render(); queueNotifSync(); };
   if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: name }).then(done).catch(() => {}); return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove(); done();
 }
@@ -1294,6 +1348,19 @@ function sOther() {
   const sh = U.sheet;
   if (sh.type === 'other') { const t = S.tx.find(x => x.id === sh.id); return sGeneric('Transaction', `<div class="list">${txRow(t)}</div><div class="muted">This is ${({ invest: 'money moved to an investment', investout: 'money returned from an investment', payin: 'a card payment', loanin: 'a loan you received', adjust: 'a balance correction' })[t.kind] || 'a record'}, so it isn't counted as spending or income.</div><button class="btn danger" data-a="delTx">Delete</button>`); }
   if (sh.type === 'acc') return sAcc(sh.id);
+  if (sh.type === 'backupNow') return sGeneric('Backup', `<div class="muted">Saves all your Budgie data as one file. Tap the button, then <b>Save to Files</b> → <b>iCloud Drive</b>.</div><button class="btn" data-a="backup" style="margin-top:14px">${ico('download', 18)} Save backup</button>`);
+  if (sh.type === 'safe') {
+    const f = safeToSpend(), line = (k, v, c) => `<div style="display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line)"><span>${k}</span><b style="${c ? 'color:' + c : ''}">${v}</b></div>`;
+    return sGeneric('Safe to spend', `<div class="box">${line('Income this month' + (f.earned < f.salary ? ' <span class="muted" style="font-size:12px">(expected salary)</span>' : ''), fmt(Math.round(f.income)))}${line('Spent so far', '− ' + fmt(Math.round(f.spent)))}${line('Still to pay this month', '− ' + fmt(Math.round(f.fixed.total)))}${line('Left for ' + f.daysLeft + ' day' + (f.daysLeft === 1 ? '' : 's'), fmt(Math.round(f.left)), f.left > 0 ? 'var(--good)' : 'var(--bad)')}<div style="display:flex;justify-content:space-between;padding:10px 0 2px;font-size:17px"><span>Per day</span><b>${fmt(f.perDay)}</b></div></div>
+    ${f.fixed.items.length ? `<div class="lbl" style="margin:16px 0 6px">Still to pay this month</div><div class="list">${f.fixed.items.map(i => `<div class="li"><div class="main"><div class="t">${esc(i.name)}</div><div class="s">${i.inst ? 'card instalment' : 'due ' + i.day + ' ' + MONTHS[new Date().getMonth()]}${i.est ? ' · estimate from last bill' : ''}</div></div><span class="amt">${i.est && !i.amount ? '<span class="muted" style="font-size:12px">not known yet</span>' : fmt(Math.round(i.amount))}</span></div>`).join('')}</div>` : ''}
+    <div class="muted" style="margin-top:12px;font-size:12.5px">Card instalments count one part per month. Bills use last month's amount until you pay them.</div>`);
+  }
+  if (sh.type === 'fc') {
+    const f = fixedFor(sh.m, false), sal = salaryEst();
+    return sGeneric(ymLabel(sh.m), `<div class="box"><div style="display:flex;justify-content:space-between;padding:6px 0"><span>Fixed costs</span><b>${fmt(Math.round(f.total))}</b></div>${sal ? `<div style="display:flex;justify-content:space-between;padding:6px 0"><span>Salary</span><b>${fmt(Math.round(sal))}</b></div><div style="display:flex;justify-content:space-between;padding:6px 0;font-size:17px"><span>${f.total > sal ? 'Short' : 'Left for everything else'}</span><b style="color:${f.total > sal ? 'var(--bad)' : 'var(--good)'}">${fmt(Math.round(Math.abs(sal - f.total)))}</b></div>` : ''}</div>
+    <div class="list" style="margin-top:14px">${f.items.map(i => `<div class="li"><div class="main"><div class="t">${esc(i.name)}</div><div class="s">${i.inst ? 'card instalment · ' + esc(acc(i.acc).name) : 'day ' + i.day + ' · ' + esc(acc(i.acc).name)}${i.est ? ' · estimate' : ''}</div></div><span class="amt">${i.est && !i.amount ? '<span class="muted" style="font-size:12px">not known yet</span>' : fmt(Math.round(i.amount))}</span></div>`).join('') || '<div class="empty">Nothing fixed this month</div>'}</div>
+    <div class="muted" style="margin-top:12px;font-size:12.5px">Bills are estimated from the last amount you paid. It updates by itself when payments change.</div>`);
+  }
   if (sh.type === 'sched') return sSched(sh.id);
   if (sh.type === 'billpay') {
     const [sid, m] = sh.key.split('|'), s = S.schedules.find(x => x.id === sid), last = lastBill(s);
@@ -1353,6 +1420,7 @@ function render() {
   if (!S && !U.welcome) return;
   if (U.welcome) { app.innerHTML = `<div class="lock" style="background:var(--bg);color:var(--ink);padding:30px;text-align:center"><img src="assets/icons/bird-192.png" alt="" style="width:84px;height:84px;border-radius:20px"><div style="font-size:26px;font-weight:800">Welcome to Budgie</div><div class="muted" style="max-width:320px">Load your start file once: your cards, scheduled payments, baby list and Spendee history. It stays only on this phone.</div><label class="btn" style="max-width:320px;position:relative;overflow:hidden;cursor:pointer">Load my start file<input type="file" id="startFile" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button class="btn ghost" style="max-width:320px" data-a="startEmpty">Start empty</button></div>`; return; }
   if (U.locked) { app.innerHTML = `<button class="lock" data-a="unlock"><div class="lockglow"></div><img src="assets/icons/bird-512.png" alt="" class="lockicon"><div class="lockname">Budgie</div><div class="lockhint">${ico('lock', 15)} Tap to unlock</div></button>`; return; }
+  if (U.wantBackup) { U.wantBackup = false; U.sheet = { type: 'backupNow' }; }
   let main;
   document.body.style.cssText = '';
   document.body.dataset.v = U.view ? 'sub' : 'main';
@@ -1412,7 +1480,7 @@ async function unlock() {
 }
 document.addEventListener('visibilitychange', () => {
   if (!S || !S.settings.lockId) return;
-  if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000) { U.locked = true; U.sheet = null; render(); }
+  if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 60000) { U.locked = true; if (U.sheet && U.sheet.type === 'backupNow') U.wantBackup = true; U.sheet = null; render(); }
 });
 
 function migrate() {
@@ -1425,6 +1493,8 @@ function migrate() {
   }
 }
 /* start */
+if (/[?&]backup=1/.test(location.search)) { U.wantBackup = true; history.replaceState(null, '', location.pathname); }
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.do === 'backup') { U.wantBackup = true; if (S && !U.welcome) render(); } });
 (async function start() {
   S = await load();
   if (!S || !S.v) { U.welcome = true; render(); }
