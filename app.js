@@ -858,8 +858,9 @@ function vBaby() {
   const tot = sumC(B.items), bought = sumC(B.items.filter(i => i.state === 'bought')), gifted = sumC(B.items.filter(i => i.state === 'gift'));
   const toBuy = sumC(B.items.filter(i => i.state === 'todo'));
   const [dy, dm] = B.due.split('-').map(Number); const now = new Date(); const mleft = (dy - now.getFullYear()) * 12 + (dm - 1 - now.getMonth());
-  let needT = toBuy.TRY - (+B.fund || 0); const needFx = [];
-  for (const c of ['EUR', 'USD']) if (toBuy[c]) { if (rate(c)) needT += toTRY(toBuy[c], c); else needFx.push(fmt(toBuy[c], c)); }
+  const fx = B.fundFx || {}, fundC = { TRY: +B.fund || 0, USD: +fx.USD || 0, EUR: +fx.EUR || 0 };
+  let needT = toBuy.TRY - fundC.TRY; const needFx = [];
+  for (const c of ['EUR', 'USD']) { const rem = toBuy[c] - fundC[c]; if (!rem) continue; if (rate(c)) needT += toTRY(rem, c); else if (rem > 0) needFx.push(fmt(rem, c)); }
   const needTxt = needT <= 0 && !needFx.length ? 'Fund covers the list ✓' : `Still needed ${fmt(Math.max(0, Math.round(needT)))}${needFx.length ? ' + ' + needFx.join(' + ') : ''}${needT > 0 ? `<br>Save <b>${fmt(Math.ceil(needT / Math.max(1, mleft)))}</b>/mo until ${MONTHS[dm - 1]}` : ''}`;
   const itemRow = i => {
     const st = i.state;
@@ -879,7 +880,7 @@ function vBaby() {
   return `<div class="page">
   <div class="top" style="align-items:center"><div><div class="kicker">Due ${ymLabel(B.due)} · ${mleft > 0 ? mleft + ' months to go' : 'any day now'}</div><h1>Baby</h1></div><button class="btn sm" style="background:#D6336C" data-a="babyItem" data-id="">+ Item</button></div>
   <div class="grid2">
-    <div class="box" style="background:#D6336C;color:#fff;display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;color:#FFE0EC;font-weight:600">Baby fund</span><span style="font-size:24px;font-weight:800">${fmt(B.fund)}</span><span style="font-size:11.5px;color:#FFE0EC;line-height:1.4">${needTxt}</span><button data-a="babyFund" style="align-self:flex-start;font-size:12px;font-weight:700;border-radius:9px;background:#fff;color:#D6336C;min-height:32px;padding:0 10px">+ Add to fund</button></div>
+    <div class="box" style="background:#D6336C;color:#fff;display:flex;flex-direction:column;gap:6px"><span style="font-size:12px;color:#FFE0EC;font-weight:600">Baby fund</span><span style="font-size:24px;font-weight:800;line-height:1.15">${fmtC(fundC).replace('<br>', '<br><span style="font-size:17px">') + (fundC.USD || fundC.EUR ? '</span>' : '')}</span><span style="font-size:11.5px;color:#FFE0EC;line-height:1.4">${needTxt}</span><button data-a="babyFund" style="align-self:flex-start;font-size:12px;font-weight:700;border-radius:9px;background:#fff;color:#D6336C;min-height:32px;padding:0 10px">+ Add to fund</button></div>
     <div class="box" style="display:flex;flex-direction:column;justify-content:center;gap:5px;font-size:12.5px;white-space:nowrap">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">List total</span><span style="font-weight:800;text-align:right">${fmtC(tot)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Bought</span><span style="font-weight:800;text-align:right;color:#2F9E44">${fmtC(bought)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">Gifted</span><span style="font-weight:800;text-align:right;color:#D6336C">${fmtC(gifted)}</span></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px"><span class="muted" style="font-size:11px;font-weight:600">To buy</span><span style="font-weight:800;text-align:right">${fmtC(toBuy)}</span></div>
     </div>
@@ -1292,7 +1293,11 @@ const A = {
   async notifOff() { const n = NS(); try { await notifPost('/off'); } catch (e) {} try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) {} n.on = false; save(); U.sheet = null; render(); toast('Notifications are off'); },
   babyView(el) { S.baby.view = el.dataset.v; save(); render(); },
   babyFund() { U.sheet = { type: 'fund' }; render(); },
-  saveFund(el) { const v = num(document.getElementById('fund_v').value); if (el.dataset.mode === 'set') S.baby.fund = v; else S.baby.fund += v; save(); U.sheet = null; toast('Baby fund updated'); },
+  saveFund(el) {
+    const v = num(document.getElementById('fund_v').value), c = document.getElementById('fund_cur').value, set = el.dataset.mode === 'set';
+    if (c === 'TRY') S.baby.fund = set ? v : (+S.baby.fund || 0) + v;
+    else { S.baby.fundFx = S.baby.fundFx || {}; S.baby.fundFx[c] = set ? v : (+S.baby.fundFx[c] || 0) + v; }
+    save(); U.sheet = null; toast('Baby fund updated'); },
   babyItem(el) { U.sheet = { type: 'baby', id: el.dataset.id }; render(); },
   saveBaby(el) {
     const id = el.dataset.id, g = k => document.getElementById(k).value; const name = g('bi_name').trim(); if (!name) { toast('Enter a name'); return; }
@@ -1394,7 +1399,7 @@ function sOther() {
       <span class="lbl">Next reminders</span><div class="list">${buildReminders().sort((x, y) => x.at.localeCompare(y.at)).slice(0, 6).map(r => `<div class="li"><div class="main"><div class="t">${esc(r.title)}</div><div class="s">${new Date(r.at).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${esc(r.body)}</div></div></div>`).join('') || '<div class="empty">Nothing due in the next 2 months</div>'}</div>
       <button class="btn danger" data-a="notifOff">Turn off</button>`);
   }
-  if (sh.type === 'fund') return sGeneric('Baby fund', `<div class="muted">Now: <b>${fmt(S.baby.fund)}</b>. Just a number you keep; the money stays in your accounts.</div><label class="field">Amount<input inputmode="decimal" id="fund_v"></label><div class="grid2"><button class="btn" data-a="saveFund" data-mode="add">Add to fund</button><button class="btn ghost" data-a="saveFund" data-mode="set">Set total</button></div><label class="field">Due month<input type="month" id="due_v" value="${S.baby.due}"></label><button class="btn ghost" data-a="setDue">Save due month</button>`, '#F7EEF3');
+  if (sh.type === 'fund') return sGeneric('Baby fund', `<div class="muted">Now: <b>${[fmt(+S.baby.fund || 0)].concat(['EUR', 'USD'].filter(c => S.baby.fundFx && S.baby.fundFx[c]).map(c => fmt(S.baby.fundFx[c], c))).join(' + ')}</b>. Just a number you keep; the money stays in your accounts.</div><div style="display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:10px"><label class="field">Amount<input inputmode="decimal" id="fund_v"></label><label class="field">Currency<select id="fund_cur"><option value="TRY">₺ TRY</option><option value="EUR">€ EUR</option><option value="USD">$ USD</option></select></label></div><div class="grid2"><button class="btn" data-a="saveFund" data-mode="add">Add to fund</button><button class="btn ghost" data-a="saveFund" data-mode="set">Set total</button></div><label class="field">Due month<input type="month" id="due_v" value="${S.baby.due}"></label><button class="btn ghost" data-a="setDue">Save due month</button>`, '#F7EEF3');
   if (sh.type === 'baby') {
     const it = sh.id ? S.baby.items.find(x => x.id === sh.id) : { id: '', name: '', area: 'room', price: '', by: '', state: 'todo' };
     const linked = it.txId ? S.tx.find(t => t.id === it.txId) : null;
