@@ -432,7 +432,7 @@ function safeToSpend() {
 }
 function upWindow() { /* upcoming = rest of this month; in the last week also the first week of next month */
   const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), dim = daysIn(y, mo);
-  return { days: 30, label: 'in the next 30 days' };
+  return { days: dim - now.getDate(), label: 'by end of ' + MONTHS_L[mo] };
 }
 function forecastHtml() {
   const now = new Date(), sal = salaryEst();
@@ -530,9 +530,9 @@ function backHead(title, right = '') {
 /* ---------------- views ---------------- */
 function vHome() {
   const now = new Date();
-  const W = upWindow(), up = upcoming(W.days);
+  const W = upWindow(), up = upcoming(30), upM = upcoming(W.days);
   const tot = { TRY: 0, USD: 0, EUR: 0 }; let nStmt = 0, nOther = 0;
-  for (const u of up) { if (u.type === 'stmt') { nStmt++; for (const c in u.st.left) tot[c] += u.st.left[c]; } else { nOther++; tot[u.cur] += u.amount; } }
+  for (const u of upM) { if (u.type === 'stmt') { nStmt++; for (const c in u.st.left) tot[c] += u.st.left[c]; } else { nOther++; tot[u.cur] += u.amount; } }
   const fxp = ['USD', 'EUR'].filter(c => tot[c] > 0).map(c => `<span class="fxpill">+ ${fmt(tot[c], c)}</span>`).join('');
   const cards = activeAccs().map(a => {
     let line1, line2;
@@ -564,7 +564,7 @@ function vHome() {
   <div class="row-between"><span class="lbl">Latest spendings</span><a href="#" data-a="allTx">See all</a></div>
   <div class="list">${latest.map(t => txRow(t)).join('') || '<div class="empty">No transactions yet</div>'}</div>
   <div class="row-between"><span class="lbl">Upcoming · next 30 days</span><a href="#" data-a="scheds">Manage</a></div>
-  <div class="list">${up.map(upRow).join('') || '<div class="empty">Nothing else due ' + W.label + '</div>'}</div>
+  <div class="list">${up.map(upRow).join('') || '<div class="empty">Nothing due in the next 30 days</div>'}</div>
   ${forecastHtml()}
   ${ins ? `<div class="insight">${ico('trend', 18)}<span>${esc(ins)}</span></div>` : ''}
   ${backupDue ? `<button class="insight" style="background:var(--chipbg);color:var(--ink);text-align:left" data-a="backup">${ico('download', 18)}<span>${S.settings.lastBackup ? 'Last backup was over a week ago.' : 'No backup yet.'} Tap to save a backup file to iCloud Drive.</span></button>` : ''}
