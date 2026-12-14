@@ -432,8 +432,7 @@ function safeToSpend() {
 }
 function upWindow() { /* upcoming = rest of this month; in the last week also the first week of next month */
   const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), dim = daysIn(y, mo);
-  const end = dim - now.getDate() < 7 ? new Date(y, mo + 1, 7) : new Date(y, mo, dim);
-  return { days: Math.round((end - dayStart(now)) / 864e5), label: end.getMonth() === mo ? 'by end of ' + MONTHS_L[mo] : 'by ' + end.getDate() + ' ' + MONTHS[end.getMonth()] };
+  return { days: 30, label: 'in the next 30 days' };
 }
 function forecastHtml() {
   const now = new Date(), sal = salaryEst();
@@ -564,7 +563,7 @@ function vHome() {
   <div class="scroller">${cards}</div>
   <div class="row-between"><span class="lbl">Latest spendings</span><a href="#" data-a="allTx">See all</a></div>
   <div class="list">${latest.map(t => txRow(t)).join('') || '<div class="empty">No transactions yet</div>'}</div>
-  <div class="row-between"><span class="lbl">Upcoming · ${W.label}</span><a href="#" data-a="scheds">Manage</a></div>
+  <div class="row-between"><span class="lbl">Upcoming · next 30 days</span><a href="#" data-a="scheds">Manage</a></div>
   <div class="list">${up.map(upRow).join('') || '<div class="empty">Nothing else due ' + W.label + '</div>'}</div>
   ${forecastHtml()}
   ${ins ? `<div class="insight">${ico('trend', 18)}<span>${esc(ins)}</span></div>` : ''}
