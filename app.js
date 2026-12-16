@@ -294,8 +294,9 @@ function cardInfo(a) {
   const debt = { TRY: Math.max(0, -(b.TRY || 0)), USD: Math.max(0, -(b.USD || 0)), EUR: Math.max(0, -(b.EUR || 0)) };
   let used = debt.TRY, approx = false;
   for (const c of ['USD', 'EUR']) if (debt[c] > 0) { const r = rate(c); if (r) { used += debt[c] * r; approx = true; } else approx = 'norate'; }
-  const avail = (a.limit || 0) - used;
-  return { b, debt, used, avail, approx };
+  const credit = Math.max(0, b.TRY || 0); /* overpaid: the bank owes you this, so it adds to Available */
+  const avail = Math.round(((a.limit || 0) + credit - used) * 100) / 100;
+  return { b, debt, used, avail, approx, credit };
 }
 
 /* statement periods for credit cards */
@@ -539,8 +540,8 @@ function vHome() {
     if (a.type === 'credit') {
       const ci = cardInfo(a); const st = statement(a);
       const fx = ['USD', 'EUR'].filter(c => ci.debt[c] > 0).map(c => ` <span style="font-size:12px;font-weight:700;color:var(--accent)">+ ${fmt(ci.debt[c], c)}</span>`).join('');
-      line1 = `<span style="font-size:16px;font-weight:800">${fmt(ci.debt.TRY)}</span>${fx}`;
-      line2 = `Available ${ci.approx ? '≈ ' : ''}<b style="color:var(--ink)">${fmt(ci.avail)}</b> · due ${dShort(st.paid ? st.nextDue : st.due)}`;
+      line1 = ci.credit ? `<span style="font-size:16px;font-weight:800;color:var(--good)">${fmt(ci.credit, 'TRY', { exact: true })}</span> <span style="font-size:12px;font-weight:700;color:var(--good)">overpaid</span>${fx}` : `<span style="font-size:16px;font-weight:800">${fmt(ci.debt.TRY)}</span>${fx}`;
+      line2 = `Available ${ci.approx ? '≈ ' : ''}<b style="color:var(--ink)">${fmt(ci.avail, 'TRY', { exact: ci.credit > 0 })}</b> · due ${dShort(st.paid ? st.nextDue : st.due)}`;
     } else {
       const b = balances(a.id); const c0 = a.type === 'fx' ? a.cur : 'TRY';
       line1 = `<span style="font-size:16px;font-weight:800">${fmt(b[c0] || 0, c0)}</span> <span style="font-size:12px;font-weight:700;color:var(--good)">Balance</span>`;
@@ -592,9 +593,9 @@ function vAccount(id) {
     const pm = monthStatsAcc(a.id, st.close);
     body = `
     <div class="box" style="display:flex;flex-direction:column;gap:8px">
-      <div class="row-between"><span class="muted">Used</span><span style="font-size:18px;font-weight:800">${fmt(ci.debt.TRY)}${fx}</span></div>
+      <div class="row-between"><span class="muted">${ci.credit ? 'Overpaid' : 'Used'}</span><span style="font-size:18px;font-weight:800${ci.credit ? ';color:var(--good)' : ''}">${ci.credit ? fmt(ci.credit, 'TRY', { exact: true }) : fmt(ci.debt.TRY)}${fx}</span></div>
       <div class="bar" style="height:10px"><div style="width:${usedPct}%;background:${a.color}"></div></div>
-      <div class="row-between" style="font-size:12px;color:var(--sub)"><span>Available ${ci.approx ? '≈ ' : ''}<b style="color:var(--ink)">${fmt(ci.avail)}</b></span><span>Limit ${fmt(a.limit || 0)}</span></div>
+      <div class="row-between" style="font-size:12px;color:var(--sub)"><span>Available ${ci.approx ? '≈ ' : ''}<b style="color:var(--ink)">${fmt(ci.avail, 'TRY', { exact: ci.credit > 0 })}</b></span><span>Limit ${fmt(a.limit || 0)}</span></div>
       ${ci.approx === 'norate' ? '<div class="muted" style="font-size:12px">Set USD/EUR rates in More → Exchange rates to include foreign debt in Available.</div>' : ''}
     </div>
     <div class="grid2">
@@ -611,7 +612,8 @@ function vAccount(id) {
     </div>
     ${catStack(pm)}
     ${st.instLeft.length ? `<span class="lbl">Instalments (taksit)</span><div class="list">${st.instLeft.map(x => `<div class="li">${badge(cat(x.t.cat).icon, cat(x.t.cat).color)}<div class="main"><div class="t">${esc(x.t.note || cat(x.t.cat).name)} · ${x.done}/${x.n}</div><div class="s">${x.n - x.done} left · ${fmt(x.t.amount / x.n, x.t.cur || 'TRY')} per statement</div></div><span class="amt">${fmt(x.t.amount, x.t.cur || 'TRY')}</span></div>`).join('')}</div>` : ''}
-    <div class="grid2"><button class="btn" data-a="payStmt" data-id="${a.id}">Mark statement paid</button><button class="btn ghost" data-a="checkStmt" data-id="${a.id}">Check statement</button></div>`;
+    <div class="grid2"><button class="btn" data-a="payStmt" data-id="${a.id}">Mark statement paid</button><button class="btn ghost" data-a="checkStmt" data-id="${a.id}">Check statement</button></div>
+    <button class="btn ghost" data-a="setBal" data-id="${a.id}">Set current balance</button>`;
   } else {
     const b = balances(a.id), c0 = a.type === 'fx' ? a.cur : 'TRY';
     const m = ym(new Date()); let inn = 0, out = 0;
@@ -1205,10 +1207,14 @@ const A = {
       `<div class="insight" style="background:#FFE3E3;color:#8A1C1C">Difference: ${fmt(diff, 'TRY', { exact: true })}. ${diff > 0 ? 'The bank shows more: an expense may be missing in the app.' : 'The app shows more: an expense may be on the next statement or entered twice.'}</div><button class="btn ghost" data-a="useBank" data-id="${a.id}" data-v="${bank}">Use the bank's amount for this statement</button>`;
   },
   useBank(el) { const a = acc(el.dataset.id), st = statement(a); S.stmtOverride[a.id + '|' + ymd(st.close)] = Object.assign({}, st.charges, { TRY: +el.dataset.v }); save(); U.sheet = null; toast('Statement set to bank amount'); },
-  setBal(el) { U.sheet = { type: 'setbal', id: el.dataset.id }; render(); },
+  setBal(el) { const a = acc(el.dataset.id); U.sheet = { type: 'setbal', id: a.id, over: a.type === 'credit' && cardInfo(a).credit > 0 }; render(); },
+  balMode(el) { const i = document.getElementById('bal_v'), v = i ? i.value : ''; U.sheet.over = el.dataset.v === '1'; render(); const n = document.getElementById('bal_v'); if (n) n.value = v; },
   doSetBal(el) {
     const a = acc(el.dataset.id), b = balances(a.id), c0 = a.type === 'fx' ? a.cur : 'TRY';
-    let target = num(document.getElementById('bal_v').value); if (a.type === 'credit') target = -Math.abs(target);
+    const raw = document.getElementById('bal_v').value; if (!raw.trim()) { toast('Enter an amount'); return; }
+    const over = a.type === 'credit' && U.sheet.over;
+    let target = num(raw); if (a.type === 'credit') target = over ? Math.abs(target) : -Math.abs(target);
+    if (over) { const st = statement(a); if (st.left.TRY > 0) S.stmtOverride[a.id + '|' + ymd(st.close)] = Object.assign({}, st.charges, { TRY: 0 }); } /* overpaid means the closed statement is paid */
     const diff = Math.round((target - (b[c0] || 0)) * 100) / 100;
     if (Math.abs(diff) >= 0.01) S.tx.push({ id: uid(), kind: 'adjust', acc: a.id, cur: c0, amount: diff, date: nowStr(), note: 'Balance set to match bank' });
     save(); U.sheet = null; toast('Balance updated');
@@ -1376,7 +1382,7 @@ function sOther() {
   if (sh.type === 'cat') return sCat(sh.id);
   if (sh.type === 'trip') { const t = sh.id ? S.trips.find(x => x.id === sh.id) : { name: '', business: false }; return sGeneric(sh.id ? 'Edit trip' : 'New trip', `<label class="field">Name<input id="t_name" value="${esc(t.name)}" placeholder="e.g. France · Jan 2027"></label><label style="display:flex;align-items:center;gap:10px;font-weight:600"><input type="checkbox" id="t_bus" ${t.business ? 'checked' : ''} style="width:22px;height:22px"> Business trip (company pays)</label><button class="btn" data-a="saveTrip" data-id="${sh.id || ''}">Save</button>${sh.id ? `<button class="btn danger" data-a="delTrip" data-id="${sh.id}">Delete trip</button>` : ''}`); }
   if (sh.type === 'check') { const a = acc(sh.id), st = statement(a); return sGeneric('Check statement', `<div class="muted">Statement closed ${dShort(st.close)}. The app counts <b>${fmt(st.charges.TRY, 'TRY', { exact: true })}</b>${st.charges.USD ? ' + ' + fmt(st.charges.USD, 'USD', { exact: true }) : ''}${st.charges.EUR ? ' + ' + fmt(st.charges.EUR, 'EUR', { exact: true }) : ''} for it.</div><label class="field">Statement total from your bank (₺)<input inputmode="decimal" id="chk_try" placeholder="e.g. 12.240,50"></label><button class="btn" data-a="doCheck" data-id="${a.id}">Compare</button><div id="chk_out"></div><div class="muted" style="margin-top:6px">Already paid this statement from your bank, and the debt on the card is right?</div><button class="btn ghost" data-a="stmtSettled" data-id="${a.id}">Already paid · clear this statement</button>`, a.tint); }
-  if (sh.type === 'setbal') { const a = acc(sh.id), b = balances(a.id), c0 = a.type === 'fx' ? a.cur : 'TRY'; return sGeneric('Set balance', `<div class="muted">${a.type === 'credit' ? 'Enter the current debt on this card (used amount) from your bank app.' : 'Enter the balance your bank shows right now.'} The app adds a small correction so it matches.</div><div class="muted">Now in the app: <b>${fmt(a.type === 'credit' ? -(b[c0] || 0) : (b[c0] || 0), c0)}</b></div><label class="field">${a.type === 'credit' ? 'Current debt' : 'Current balance'} (${c0})<input inputmode="decimal" id="bal_v"></label><button class="btn" data-a="doSetBal" data-id="${a.id}">Save</button>`, a.tint); }
+  if (sh.type === 'setbal') { const a = acc(sh.id), b = balances(a.id), c0 = a.type === 'fx' ? a.cur : 'TRY', cr = a.type === 'credit', bv = b[c0] || 0; return sGeneric('Set balance', `${cr ? `<div class="seg"><button class="${sh.over ? '' : 'on'}" data-a="balMode" data-v="0">I owe</button><button class="${sh.over ? 'on' : ''}" data-a="balMode" data-v="1">Overpaid</button></div>` : ''}<div class="muted">${cr ? (sh.over ? 'Enter only the extra amount you paid, not the available limit.' : 'Enter the current debt on this card (used amount) from your bank app.') : 'Enter the balance your bank shows right now.'} The app adds a small correction so it matches.</div><div class="muted">Now in the app: <b>${fmt(cr ? Math.abs(bv) : bv, c0, { exact: true })}${cr ? (bv > 0 ? ' overpaid' : ' debt') : ''}</b></div><label class="field">${cr ? (sh.over ? 'Overpaid amount' : 'Current debt') : 'Current balance'} (${c0})<input inputmode="decimal" id="bal_v"></label><button class="btn" data-a="doSetBal" data-id="${a.id}">Save</button>`, a.tint); }
   if (sh.type === 'balances') return sGeneric('Check balances', `<div class="muted">Your Spendee history is imported and both credit cards already match your bank. Enter today's balance for the others, so the app starts exactly right. Leave a field empty to keep the app's number.</div>${activeAccs().filter(a => a.type !== 'credit').map(a => { const b = balances(a.id), c0 = a.type === 'fx' ? a.cur : 'TRY'; return `<label class="field">${esc(a.name)} (${c0}) · app: ${fmt(b[c0] || 0, c0)}<input inputmode="decimal" id="cb_${a.id}" placeholder="${fmt(b[c0] || 0, c0)}"></label>`; }).join('')}<button class="btn" data-a="saveBalances">Save balances</button><button class="btn ghost" data-a="skipBalances">Later</button>`);
   if (sh.type === 'rates') { const r = S.settings.rates; return sGeneric('Exchange rates', `<div class="muted">Used only to estimate “Available” on your cards when you have USD/EUR debt. Your expenses always stay in their own currency, never converted.</div><button class="btn ghost" data-a="fetchRates">${ico('coin', 18)} Get today's rates (internet)</button><div class="grid2"><label class="field">1 USD in ₺<input inputmode="decimal" id="r_usd" value="${r.USD || ''}"></label><label class="field">1 EUR in ₺<input inputmode="decimal" id="r_eur" value="${r.EUR || ''}"></label></div><div class="muted">${r.at ? 'Last updated ' + dShort(new Date(r.at)) + (r.manual ? ' (by hand)' : ' (online)') : 'Not set yet'}</div><button class="btn" data-a="saveRates">Save rates</button>`); }
   if (sh.type === 'faceid') return sGeneric('Face ID lock', `<div class="muted">When on, the app asks for Face ID when you open it, and again after 1 minute in the background. Works when the app is opened from your home screen.</div>${S.settings.lockId ? '<button class="btn danger" data-a="disableLock">Turn off</button>' : '<button class="btn" data-a="enableLock">Turn on Face ID lock</button>'}`);
